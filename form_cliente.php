@@ -981,22 +981,16 @@ require_once 'head.php';
             updateRepresentativeDetailsVisibility();
 
             // ===== Sync titular da conta =====
+            // Cadastro é só PJ: o titular é sempre a própria empresa, então o
+            // documento do titular é espelho do CNPJ principal (máscara fixa de CNPJ).
+            $('#conta_documento').inputmask("99.999.999/9999-99", { clearIncomplete: false, placeholder: "_" });
             function syncContaTitularFields() {
                 $('#conta_titular').val($('#empresa').val());
-                $('#conta_documento').val($('#documento_principal').val()).trigger('input');
+                $('#conta_documento').val($('#documento_principal').val());
             }
             $('#empresa').on('input', function() { syncContaTitularFields(); atualizarProgresso(); });
-            $('#documento_principal').on('input', function() { syncContaTitularFields(); atualizarProgresso(); });
+            $('#documento_principal').on('input change blur', function() { syncContaTitularFields(); atualizarProgresso(); });
             syncContaTitularFields();
-
-            $('#conta_documento').on('input', function() {
-                let val = $(this).val().replace(/\D/g, '');
-                if (val.length <= 11) {
-                    $(this).inputmask("999.999.999-99", { clearIncomplete: false });
-                } else {
-                    $(this).inputmask("99.999.999/9999-99", { clearIncomplete: false });
-                }
-            });
 
             // ===== Validações em tempo real =====
             $('#email').on('blur', function() {
@@ -1096,13 +1090,9 @@ require_once 'head.php';
                     $('#representante_cpf').removeClass('is-invalid');
                 }
 
-                const contaDoc = $('#conta_documento').val().replace(/\D/g, '');
-                if (contaDoc && (contaDoc.length !== 14 || !isValidCNPJ(contaDoc))) {
-                    $('#conta_documento').addClass('is-invalid');
-                    isValid = false;
-                } else {
-                    $('#conta_documento').removeClass('is-invalid');
-                }
+                // Documento do titular espelha o CNPJ principal, já validado acima.
+                syncContaTitularFields();
+                $('#conta_documento').removeClass('is-invalid');
 
                 if (!isValid) e.preventDefault();
             });
