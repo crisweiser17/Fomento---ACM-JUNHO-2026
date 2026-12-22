@@ -94,11 +94,13 @@ $menuItems = [
         'icon' => 'bi-gear-fill',
         'pages' => [
             'config.php',
+            'config_whatsapp.php',
             'listar_usuarios.php',
             'form_usuario.php'
         ],
         'items' => [
             'config.php' => '<i class="bi bi-gear-fill"></i> Configurações Gerais',
+            'config_whatsapp.php' => '<i class="bi bi-whatsapp"></i> Linha do WhatsApp',
             'listar_usuarios.php' => '<i class="bi bi-people-fill"></i> Gerenciar Usuários'
         ]
     ]

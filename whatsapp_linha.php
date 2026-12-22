@@ -82,7 +82,6 @@ function zapi_get(string $instancia, string $token, string $clientToken, string 
     $body = curl_exec($curl);
     $erro = curl_error($curl);
     $code = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
-    curl_close($curl);
     if ($erro) {
         error_log("Z-API ({$recurso}): {$erro}");
     }

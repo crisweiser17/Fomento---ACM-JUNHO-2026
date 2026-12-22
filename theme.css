@@ -770,3 +770,8 @@ body.app-page .container-fluid {
 @media (max-width: 576px) {
     .app-footer { font-size: 0.66rem; }
 }
+
+/* Rótulo e dica de campo (antes só no form de cliente; usados também nos modais e cartões novos). */
+.form-label-strong { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--app-neutral); font-weight: 600; margin-bottom: 4px; display: block; }
+.form-label-strong .req { color: var(--app-danger); margin-left: 2px; }
+.field-hint { font-size: 0.74rem; color: var(--app-neutral); margin-top: 4px; }

@@ -31,7 +31,6 @@ function enviarMensagemZApi(string $telefone, string $mensagem): array
     $resp = curl_exec($curl);
     $erro = curl_error($curl);
     $code = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
-    curl_close($curl);
     if ($erro) {
         error_log('Z-API: ' . $erro);
     }

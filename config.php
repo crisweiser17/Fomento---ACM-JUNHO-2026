@@ -412,7 +412,7 @@ require_once 'head.php';
                                 <input class="form-check-input" type="checkbox" role="switch" id="cobranca_automatica" name="cobranca_automatica" value="1" <?php echo !empty($currentConfig['cobranca_automatica']) ? 'checked' : ''; ?>>
                                 <label class="form-check-label" for="cobranca_automatica">Cobrar parcelas vencidas automaticamente pelo WhatsApp</label>
                             </div>
-                            <div class="help-line">Uma mensagem por dia para cada cliente com empréstimo em atraso (entre 6h e 20h), com o link Pix de cada parcela. O aviso no dia do vencimento sai sempre, mesmo desligado. Parcelas marcadas como perda nunca são cobradas.</div>
+                            <div class="help-line">Uma mensagem por dia para cada cliente com empréstimo em atraso (entre 6h e 20h), com o link Pix de cada parcela. O aviso no dia do vencimento sai sempre, mesmo desligado. Parcelas marcadas como perda nunca são cobradas. Número usado: <a href="config_whatsapp.php">Linha do WhatsApp</a>.</div>
                         </div>
                     </div>
 
