@@ -50,6 +50,10 @@ $marcaAvisos = $estado . '/avisos.slot';
 if (trim((string) @file_get_contents($marcaAvisos)) !== $slot) {
     file_put_contents($marcaAvisos, $slot, LOCK_EX);
     cron_etapa('avisos_whatsapp', function () use ($pdo) {
+        if (!cobranca_avisos_ligados()) {
+            cron_log('avisos: desligados em Configurações');
+            return;
+        }
         if (!zapi_configurada()) {
             cron_log('avisos: pulado — Z-API não configurada');
             return;

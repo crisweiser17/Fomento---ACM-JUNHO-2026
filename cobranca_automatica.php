@@ -19,11 +19,23 @@ function cobranca_horario_permitido(string $horaMinuto): bool
     return $horaMinuto >= COBRANCA_HORA_INICIO && $horaMinuto < COBRANCA_HORA_FIM;
 }
 
-/** Liga/desliga a cobrança automática das vencidas (Configurações > config.json). */
-function cobranca_automatica_ligada(): bool
+/** Chave liga/desliga de Configurações (config.json); ausente = desligada. */
+function cobranca_config_ligada(string $chave): bool
 {
     $cfg = json_decode((string) @file_get_contents(__DIR__ . '/config.json'), true);
-    return !empty($cfg['cobranca_automatica']);
+    return !empty($cfg[$chave]);
+}
+
+/** Chave geral dos avisos pelo WhatsApp (vence hoje + vencidas). Desligada até o sistema antigo sair do ar. */
+function cobranca_avisos_ligados(): bool
+{
+    return cobranca_config_ligada('avisos_whatsapp');
+}
+
+/** Liga/desliga a cobrança automática das vencidas (só vale com os avisos ligados). */
+function cobranca_automatica_ligada(): bool
+{
+    return cobranca_config_ligada('cobranca_automatica');
 }
 
 /**

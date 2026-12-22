@@ -138,6 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             "empresa_endereco" => $newEmpresaEndereco,
             "empresa_email" => $newEmpresaEmail,
             "empresa_whatsapp" => $newEmpresaWhatsapp,
+            "avisos_whatsapp" => isset($_POST['avisos_whatsapp']),
             "cobranca_automatica" => isset($_POST['cobranca_automatica'])
         ];
 
@@ -406,15 +407,35 @@ require_once 'head.php';
                         </div>
                     </div>
 
+                    <?php $avisosLigados = !empty($currentConfig['avisos_whatsapp']); ?>
                     <div class="row g-3 mt-1 pb-3 mb-3 border-bottom">
                         <div class="col-12">
                             <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" role="switch" id="cobranca_automatica" name="cobranca_automatica" value="1" <?php echo !empty($currentConfig['cobranca_automatica']) ? 'checked' : ''; ?>>
-                                <label class="form-check-label" for="cobranca_automatica">Cobrar parcelas vencidas automaticamente pelo WhatsApp</label>
+                                <input class="form-check-input" type="checkbox" role="switch" id="avisos_whatsapp" name="avisos_whatsapp" value="1" <?php echo $avisosLigados ? 'checked' : ''; ?>>
+                                <label class="form-check-label fw-semibold" for="avisos_whatsapp">Enviar avisos automáticos pelo WhatsApp</label>
                             </div>
-                            <div class="help-line">Uma mensagem por dia para cada cliente com empréstimo em atraso (entre 6h e 20h), com o link Pix de cada parcela. O aviso no dia do vencimento sai sempre, mesmo desligado. Parcelas marcadas como perda nunca são cobradas. Número usado: <a href="config_whatsapp.php">Linha do WhatsApp</a>.</div>
+                            <div class="help-line">Chave geral. Ligada, o sistema avisa no dia do vencimento (entre 6h e 20h) com o link Pix da parcela.
+                                <strong>Só ligue depois de desligar o sistema antigo</strong>, senão o cliente recebe a mensagem duas vezes.
+                                A baixa automática dos Pix pagos funciona sempre, com esta chave ligada ou não. Número usado: <a href="config_whatsapp.php">Linha do WhatsApp</a>.</div>
+                            <div class="mt-2 small <?php echo $avisosLigados ? 'text-success' : 'text-muted'; ?>">
+                                <i class="bi <?php echo $avisosLigados ? 'bi-check-circle-fill' : 'bi-pause-circle'; ?>"></i>
+                                Agora: <?php echo $avisosLigados ? 'ligado, avisos saindo pelo WhatsApp.' : 'desligado, nenhuma mensagem automática sai.'; ?> Mudou a chave? Clique em <strong>Salvar Configurações</strong> para valer.
+                            </div>
+                        </div>
+                        <div class="col-12 ps-md-5" id="linhaCobrarVencidas" <?php echo $avisosLigados ? '' : 'hidden'; ?>>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="cobranca_automatica" name="cobranca_automatica" value="1" <?php echo !empty($currentConfig['cobranca_automatica']) ? 'checked' : ''; ?>>
+                                <label class="form-check-label" for="cobranca_automatica">Cobrar também as parcelas vencidas</label>
+                            </div>
+                            <div class="help-line">Uma mensagem por dia para cada cliente com empréstimo em atraso, com o link Pix de cada parcela. Parcelas marcadas como perda nunca são cobradas.</div>
                         </div>
                     </div>
+                    <script>
+                        // "Cobrar vencidas" só vale com a chave geral ligada.
+                        document.getElementById('avisos_whatsapp').addEventListener('change', function () {
+                            document.getElementById('linhaCobrarVencidas').hidden = !this.checked;
+                        });
+                    </script>
 
                     <div class="row g-3">
                         <div class="col-md-6">
