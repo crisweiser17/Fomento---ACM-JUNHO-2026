@@ -16,7 +16,8 @@ try {
     $mes = $_GET['mes'] ?? date('m');
     $ano = $_GET['ano'] ?? date('Y');
 
-    // 1. Recebimentos no mês (capital retornado + lucro bruto = total recebido)
+    // 1. Recebimentos no mês (capital retornado + lucro bruto = total recebido), pelo valor que entrou
+    // (juros cobrados a mais, desconto e o valor abatido na renovação estão em valor_recebido)
     // Para "Parcialmente Compensado", usa valor_recebido e aplica pro-rata no capital/lucro
     $sqlRecebimentos = "
         SELECT
@@ -27,13 +28,13 @@ try {
                 ELSE 0
             END) as retorno_capital,
             SUM(CASE
-                WHEN r.status IN ('Recebido', 'Compensado') THEN (r.valor_original - r.valor_liquido_calc)
+                WHEN r.status IN ('Recebido', 'Compensado') THEN (COALESCE(r.valor_recebido, r.valor_original) - r.valor_liquido_calc)
                 WHEN r.status = 'Parcialmente Compensado' AND r.valor_original > 0
                     THEN COALESCE(r.valor_recebido, 0) - (r.valor_liquido_calc * (COALESCE(r.valor_recebido, 0) / r.valor_original))
                 ELSE 0
             END) as lucro_bruto,
             SUM(CASE
-                WHEN r.status IN ('Recebido', 'Compensado') THEN r.valor_original
+                WHEN r.status IN ('Recebido', 'Compensado') THEN COALESCE(r.valor_recebido, r.valor_original)
                 WHEN r.status = 'Parcialmente Compensado' THEN COALESCE(r.valor_recebido, 0)
                 ELSE 0
             END) as total_recebido

@@ -171,7 +171,8 @@ $chartDataRaw = []; // Armazena todos os pontos de dados por mês/tipo
 
 if ($operacao && !isset($error_message)) {
     try {
-        $sql_rec = "SELECT r.*, u.email AS baixa_usuario, COALESCE(s.empresa, s.nome) as sacado_nome, r.sacado_id, s.representante_estado_civil as sacado_representante_estado_civil
+        $sql_rec = "SELECT r.*, u.email AS baixa_usuario, COALESCE(s.empresa, s.nome) as sacado_nome,
+                          (SELECT c.operacao_principal_id FROM compensacoes c WHERE c.recebivel_compensado_id = r.id ORDER BY c.id DESC LIMIT 1) AS quitada_pela_operacao, r.sacado_id, s.representante_estado_civil as sacado_representante_estado_civil
                    FROM recebiveis r
                    LEFT JOIN clientes s ON r.sacado_id = s.id
                    LEFT JOIN usuarios u ON u.id = r.baixa_usuario_id
@@ -262,8 +263,10 @@ if ($operacao && !isset($error_message)) {
                 $r['valor_liquido_calc_dinamico'] = $detalhe_titulo['valor_liquido_pago'];
                 $r['lucro_liquido_calc_dinamico'] = $detalhe_titulo['lucro_liquido'];
 
-                // Acumular total efetivamente recebido e capital recuperado (apenas status='Recebido')
-                if (($r['status'] ?? '') === 'Recebido') {
+                // Acumular total efetivamente recebido e capital recuperado: recebidas e as quitadas numa
+                // renovação com abatimento (Compensado com valor_recebido = valor abatido).
+                $quitadaRenovacao = ($r['status'] ?? '') === 'Compensado' && is_numeric($r['valor_recebido'] ?? null);
+                if (($r['status'] ?? '') === 'Recebido' || $quitadaRenovacao) {
                     if (is_numeric($r['valor_recebido'] ?? null)) {
                         $totalRecebidoCalculado += (float)$r['valor_recebido'];
                     }
@@ -901,10 +904,12 @@ require_once 'head.php';
                                     $is_recebido = $r['status'] === 'Recebido';
                                     $is_compensado = in_array($r['status'], ['Compensado', 'Totalmente Compensado']);
                                     $is_perdido = $r['status'] === 'Perdido';
+                                    // Quitada numa renovação: mostra o valor abatido como recebido (com desconto ou multa).
+                                    $is_quitada_renov = $is_compensado && !empty($r['quitada_pela_operacao']) && $valor_recebido_db !== null;
                                     $is_vencido_aberto = $dias_atraso_hoje < 0 && !$is_recebido && !$is_compensado && !$is_perdido;
                                     // Lucro realizado: se recebido com valor diferente, ajusta o lucro pela diferença
                                     $lucro_exibicao = $lucro_atual_recebivel;
-                                    if ($is_recebido && $valor_recebido_db !== null) {
+                                    if (($is_recebido || $is_quitada_renov) && $valor_recebido_db !== null) {
                                         $lucro_exibicao = $valor_recebido_db - (float)$valor_liquido_recebido_item;
                                     }
                                     $valor_exibicao = $valor_original;
@@ -931,6 +936,9 @@ require_once 'head.php';
                                         if ($is_recebido && !empty($r['data_recebimento'])) {
                                             echo '<div class="small text-success text-nowrap"><i class="bi bi-check-circle"></i> pago em ' . formatHtmlDate($r['data_recebimento']) . '</div>' . $baixaHtml;
                                         } elseif ($is_compensado) {
+                                            if (!empty($r['quitada_pela_operacao'])) {
+                                                echo '<div class="small text-success text-nowrap"><i class="bi bi-arrow-repeat"></i> quitada na renovação <a href="detalhes_operacao.php?id=' . (int) $r['quitada_pela_operacao'] . '">#' . (int) $r['quitada_pela_operacao'] . '</a></div>';
+                                            }
                                             echo $baixaHtml ?: '<div class="small text-muted">—</div>';
                                         } elseif ($dias_atraso_hoje < 0) {
                                             echo '<div class="small text-danger fw-bold text-nowrap">' . abs($dias_atraso_hoje) . ' dias em atraso</div>';
@@ -965,7 +973,7 @@ require_once 'head.php';
                                     <td class="text-end text-muted text-nowrap"><?php echo formatHtmlCurrency($valor_liquido_recebido_item); ?></td>
                                     <td class="text-end">
                                         <?php
-                                        if ($is_recebido && $valor_recebido_db !== null) {
+                                        if (($is_recebido || $is_quitada_renov) && $valor_recebido_db !== null) {
                                             $diferenca = $valor_recebido_db - $valor_original;
                                             if (abs($diferenca) > 0.01) {
                                                 $is_acrescimo = $diferenca > 0;
@@ -988,7 +996,7 @@ require_once 'head.php';
                                     </td>
                                     <td class="text-end">
                                         <div class="text-nowrap fw-bold <?php echo $lucro_exibicao < 0 ? 'text-danger' : ''; ?>"><?php echo formatHtmlCurrency($lucro_exibicao); ?></div>
-                                        <?php if ($is_recebido): ?>
+                                        <?php if ($is_recebido || $is_quitada_renov): ?>
                                             <div class="small text-success text-nowrap"><i class="bi bi-check-circle-fill"></i> realizado</div>
                                         <?php elseif (!$is_compensado): ?>
                                             <div class="small text-muted text-nowrap">projetado</div>
@@ -1708,6 +1716,37 @@ require_once 'head.php';
                         <span class="id-pill">#<?php echo (int)$operacao['id']; ?></span>
                     </div>
 
+                    <?php
+                    // Renovação com abatimento: a nova diz o que quitou e quanto saiu em dinheiro; a antiga, por quem foi quitada.
+                    $renovNova = [];
+                    if ($isEmprestimo && (float) $operacao['valor_total_compensacao'] > 0) {
+                        $stRen = $pdo->prepare("SELECT r.operacao_id, COUNT(*) n, SUM(c.valor_presente_compensacao) abatido
+                                                  FROM compensacoes c JOIN recebiveis r ON r.id = c.recebivel_compensado_id
+                                                 WHERE c.operacao_principal_id = ? GROUP BY r.operacao_id");
+                        $stRen->execute([$operacao_id]);
+                        $renovNova = $stRen->fetchAll(PDO::FETCH_ASSOC);
+                    }
+                    $renovQuitadaPor = array_values(array_unique(array_filter(array_map(static fn($x) => (int) ($x['quitada_pela_operacao'] ?? 0), $recebiveis_para_exibir))));
+                    $renovAbatidoAqui = array_sum(array_map(static fn($x) => !empty($x['quitada_pela_operacao']) ? (float) $x['valor_recebido'] : 0, $recebiveis_para_exibir));
+                    ?>
+                    <?php if ($renovNova): ?>
+                        <div class="alert alert-warning small mb-0 rounded-0 border-0 border-bottom">
+                            <strong><i class="bi bi-arrow-repeat"></i> Renovação com abatimento</strong><br>
+                            <?php foreach ($renovNova as $rn): ?>
+                                Quitou <?php echo (int) $rn['n']; ?> parcela(s) da <a href="detalhes_operacao.php?id=<?php echo (int) $rn['operacao_id']; ?>">#<?php echo (int) $rn['operacao_id']; ?></a> por <?php echo formatHtmlCurrency((float) $rn['abatido']); ?>.<br>
+                            <?php endforeach; ?>
+                            Empréstimo de <?php echo formatHtmlCurrency($totalLiquidoPagoCalculado); ?> − <?php echo formatHtmlCurrency((float) $operacao['valor_total_compensacao']); ?> abatidos =
+                            <strong>saiu em dinheiro <?php echo formatHtmlCurrency($totalLiquidoPagoCalculado - (float) $operacao['valor_total_compensacao']); ?></strong>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($renovQuitadaPor): ?>
+                        <div class="alert alert-success small mb-0 rounded-0 border-0 border-bottom">
+                            <i class="bi bi-arrow-repeat"></i> Parcelas quitadas por renovação na
+                            <?php echo implode(', ', array_map(static fn($id) => '<a href="detalhes_operacao.php?id=' . $id . '">#' . $id . '</a>', $renovQuitadaPor)); ?>
+                            (<?php echo formatHtmlCurrency($renovAbatidoAqui); ?> abatidos).
+                        </div>
+                    <?php endif; ?>
+
                     <div class="summary-hero">
                         <div class="h-label">Lucro líquido <?php echo $statusAgg === 'Concluída' ? 'realizado' : 'projetado'; ?></div>
                         <div class="h-value"><?php echo formatHtmlCurrency($kpiLucro); ?></div>
@@ -1730,8 +1769,11 @@ require_once 'head.php';
                             <div class="c-value"><?php echo formatHtmlCurrency($kpiTotalNominal); ?></div>
                         </div>
                         <div class="summary-cell">
-                            <div class="c-label"><?php echo $isEmprestimo ? 'Valor liberado' : 'Capital aplicado'; ?></div>
+                            <div class="c-label"><?php echo $isEmprestimo ? ($renovNova ? 'Valor do empréstimo' : 'Valor liberado') : 'Capital aplicado'; ?></div>
                             <div class="c-value"><?php echo formatHtmlCurrency($kpiCapitalAplicado); ?></div>
+                            <?php if ($renovNova): ?>
+                                <div class="small text-muted">saiu em dinheiro <?php echo formatHtmlCurrency($kpiCapitalAplicado - (float) $operacao['valor_total_compensacao']); ?></div>
+                            <?php endif; ?>
                         </div>
                         <div class="summary-cell">
                             <div class="c-label">Taxa</div>

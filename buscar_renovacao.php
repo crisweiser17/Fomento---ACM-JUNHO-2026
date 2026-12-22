@@ -22,7 +22,13 @@ try {
         'saldo' => (float) $p['saldo'],
         'vencida' => (bool) $p['vencida'],
     ], renovacao_parcelas_abertas($pdo, $tomadorId));
-    echo json_encode(['parcelas' => $parcelas, 'total' => round(array_sum(array_column($parcelas, 'saldo')), 2)]);
+    echo json_encode([
+        'parcelas' => $parcelas,
+        'total' => round(array_sum(array_column($parcelas, 'saldo')), 2),
+        'modo' => renovacao_modo(),
+        // para o resumo dizer com que resultado cada empréstimo antigo fecha
+        'operacoes' => renovacao_resumo_operacoes($pdo, array_column($parcelas, 'operacao_id')),
+    ]);
 } catch (PDOException $e) {
     error_log('buscar_renovacao: ' . $e->getMessage());
     http_response_code(500);

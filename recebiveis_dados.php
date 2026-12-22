@@ -204,7 +204,8 @@ function recebiveis_parcelas(array $pares): array
 /** Quanto a parcela soma ao lucro da operação: juros (+) ou desconto (−) sobre a face, só se recebida. */
 function recebiveis_ajuste_lucro(string $status, ?float $valorRecebido, float $face): float
 {
-    return $status === 'Recebido' && $valorRecebido !== null ? round($valorRecebido - $face, 2) : 0.0;
+    // 'Compensado' com valor recebido = quitada numa renovação com abatimento (desconto ou multa).
+    return in_array($status, ['Recebido', 'Compensado'], true) && $valorRecebido !== null ? round($valorRecebido - $face, 2) : 0.0;
 }
 
 /**

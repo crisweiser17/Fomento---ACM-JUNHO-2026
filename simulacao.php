@@ -113,6 +113,14 @@ if ($preselect_cliente_id !== null) {
         .modo-emprestimo #titulosBody td:nth-child(3), .modo-emprestimo #titulosBody td:nth-child(4),
         .modo-emprestimo #titulosBody td:nth-child(5), .modo-emprestimo #titulosBody td:nth-child(7) { display: none; }
 
+        /* Aviso de renovação no resumo: com ou sem abatimento */
+        .sim-renov { padding: 10px 18px; font-size: .85rem; border-top: 1px solid var(--app-border); background: var(--app-surface-2); color: var(--app-neutral); }
+        .sim-renov.is-on { background: var(--app-warn-soft); color: var(--app-ink); }
+        .sim-renov .t { font-weight: 700; margin-bottom: 4px; }
+        .sim-renov .l { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+        .sim-renov .l.total { font-weight: 700; border-top: 1px dashed var(--app-border); margin-top: 4px; padding-top: 4px; }
+        .sim-renov .op { margin-top: 6px; font-size: .8rem; }
+
         /* Resumo: entregar → você ganha → como chegou nesse valor */
         .sim-ganho { margin: 14px 18px 4px; padding: 12px 14px; border-radius: 10px; background: var(--app-profit-soft); color: var(--app-profit); }
         .sim-ganho .l { font-size: .8rem; font-weight: 600; }
@@ -366,7 +374,7 @@ if ($preselect_cliente_id !== null) {
                           <input class="form-check-input" type="checkbox" role="switch" id="renovacaoAtiva">
                           <label class="form-check-label fw-semibold" for="renovacaoAtiva">Abater o saldo do empréstimo anterior deste valor</label>
                       </div>
-                      <div class="field-hint mb-3">As parcelas marcadas são quitadas pelo novo empréstimo. A vencer entram pelo valor presente (sem os juros futuros); vencidas entram com multa e juros de hoje.</div>
+                      <div class="field-hint mb-3" id="renovacaoRegra">As parcelas marcadas são quitadas pelo novo empréstimo e o valor delas sai do dinheiro que vai para o cliente.</div>
                       <div id="renovacaoDetalhe" style="display: none;">
                           <div class="table-responsive">
                               <table class="table table-sm align-middle mb-3">
@@ -377,7 +385,7 @@ if ($preselect_cliente_id !== null) {
                           <div class="row g-2 text-center">
                               <div class="col-4"><div class="small text-muted">Novo empréstimo</div><div class="fw-bold" id="renovacaoNovo">—</div></div>
                               <div class="col-4"><div class="small text-muted">Abatimento</div><div class="fw-bold text-danger" id="renovacaoAbate">—</div></div>
-                              <div class="col-4"><div class="small text-muted">Liberado em dinheiro</div><div class="fw-bold text-success" id="renovacaoLiberado">—</div></div>
+                              <div class="col-4"><div class="small text-muted">Sai em dinheiro para o cliente</div><div class="fw-bold text-success" id="renovacaoLiberado">—</div></div>
                           </div>
                           <div class="alert alert-danger small py-2 mt-2 mb-0" id="renovacaoAviso" style="display: none;">O novo empréstimo precisa ser maior que o saldo a abater.</div>
                       </div>
@@ -588,8 +596,11 @@ if ($preselect_cliente_id !== null) {
                       </div>
                   </div>
 
+                  <!-- Renovação: diz se houve abatimento e de onde (preenchido pelo script da renovação) -->
+                  <div class="sim-renov" id="resRenovacao" hidden></div>
+
                   <div class="sim-summary-hero">
-                      <div class="hero-label">Entregar ao cliente</div>
+                      <div class="hero-label" id="heroLabel">Entregar ao cliente</div>
                       <div class="hero-value" id="resTotalLiquido">--</div>
                       <div class="hero-sub" id="heroSub">já descontados juros e IOF</div>
                   </div>
@@ -2648,6 +2659,7 @@ if (exportPdfClienteBtn) { // Verifica se o botão existe no HTML
        if (tipoAntecipacao) tipoAntecipacao.addEventListener('change', syncModoBadge);
        if (tipoEmprestimo) tipoEmprestimo.addEventListener('change', syncModoBadge);
        syncModoBadge();
+       window.addEventListener('load', syncModoBadge); // o rascunho salvo troca o modo sem disparar 'change'
 
    })();
    </script>
@@ -2760,7 +2772,12 @@ if (exportPdfClienteBtn) { // Verifica se o botão existe no HTML
     const valorEmprestimo = document.getElementById('valorEmprestimo');
     const brl = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     const dataBr = d => d.split('-').reverse().join('/');
-    let parcelas = [];
+    const banner = document.getElementById('resRenovacao');
+    const heroValor = document.getElementById('resTotalLiquido');
+    const heroLabel = document.getElementById('heroLabel');
+    const heroSub = document.getElementById('heroSub');
+    const heroSubPadrao = heroSub.textContent;
+    let parcelas = [], operacoes = {}, modo = 'cheio', pintado = '';
 
     const isEmprestimo = () => (document.querySelector('input[name="tipoOperacao"]:checked') || {}).value === 'emprestimo';
     const selecionadas = () => [...corpo.querySelectorAll('input[type=checkbox]:checked')].map(c => parseInt(c.value, 10));
@@ -2773,7 +2790,59 @@ if (exportPdfClienteBtn) { // Verifica se o botão existe no HTML
         document.getElementById('renovacaoAbate').textContent = brl(a);
         document.getElementById('renovacaoLiberado').textContent = v ? brl(lib) : '—';
         document.getElementById('renovacaoAviso').style.display = (ativa.checked && v && lib <= 0) ? 'block' : 'none';
+        pintarResumo();
     }
+
+    // Com que resultado cada empréstimo antigo fecha (ou quantas parcelas ainda ficam abertas nele).
+    function linhasOperacoes() {
+        const sel = selecionadas();
+        return [...new Set(parcelas.map(p => p.operacao_id))].filter(id => parcelas.some(p => p.operacao_id === id && sel.includes(p.id))).map(id => {
+            const daOp = parcelas.filter(p => p.operacao_id === id);
+            const marcadas = daOp.filter(p => sel.includes(p.id));
+            const abat = marcadas.reduce((s, p) => s + p.saldo, 0);
+            const o = operacoes[id];
+            if (marcadas.length === daOp.length && o) {
+                const r = o.recebido + abat - o.emprestado;
+                return `#${id} quitado: fecha com resultado de <b class="${r < 0 ? 'text-danger' : 'text-success'}">${brl(r)}</b> (emprestou ${brl(o.emprestado)}, recebeu ${brl(o.recebido + abat)})`;
+            }
+            return `#${id}: ${marcadas.length} de ${daOp.length} parcela(s) quitada(s), as outras continuam em aberto`;
+        });
+    }
+
+    // Resumo da direita: aviso de abatimento e "sai em dinheiro" = empréstimo − abatido.
+    function pintarResumo() {
+        if (!isEmprestimo()) { banner.hidden = true; heroLabel.textContent = 'Entregar ao cliente'; heroSub.textContent = heroSubPadrao; return; }
+        banner.hidden = false;
+        const v = novoValor(), a = (ativa.checked && selecionadas().length) ? abatimento() : 0;
+        const calculado = heroValor.textContent.trim() !== '--' && heroValor.textContent.trim() !== '';
+        if (a > 0) {
+            const qtd = selecionadas().length;
+            banner.className = 'sim-renov is-on';
+            banner.innerHTML = `<div class="t"><i class="bi bi-arrow-repeat"></i> Renovação com abatimento</div>
+                <div class="l"><span>Empréstimo novo</span><span>${brl(v)}</span></div>
+                <div class="l"><span>Abatido (quita ${qtd} parcela${qtd > 1 ? 's' : ''} em aberto)</span><span class="text-danger">− ${brl(a)}</span></div>
+                <div class="l total"><span>Sai em dinheiro para o cliente</span><span>${brl(v - a)}</span></div>
+                ${linhasOperacoes().map(t => `<div class="op">${t}</div>`).join('')}`;
+            heroLabel.textContent = 'Sai em dinheiro para o cliente';
+            if (calculado) {
+                pintado = brl(v - a);
+                heroValor.textContent = pintado;
+                heroSub.textContent = `${brl(v)} do empréstimo − ${brl(a)} abatidos do empréstimo anterior`;
+            }
+        } else {
+            const emAberto = parcelas.reduce((s, p) => s + p.saldo, 0);
+            banner.className = 'sim-renov';
+            banner.innerHTML = '<i class="bi bi-dash-circle"></i> <b>Sem abatimento</b>: o valor todo do empréstimo sai em dinheiro.'
+                + (parcelas.length ? ` O cliente ainda deve ${brl(emAberto)} em outro empréstimo.` : '');
+            heroLabel.textContent = 'Entregar ao cliente';
+            heroSub.textContent = heroSubPadrao;
+            if (pintado && heroValor.textContent === pintado) heroValor.textContent = brl(v);
+            pintado = '';
+        }
+    }
+    // O cálculo principal reescreve o valor de entregar; repinta com o abatimento depois dele.
+    new MutationObserver(() => { if (heroValor.textContent !== pintado) pintarResumo(); })
+        .observe(heroValor, { childList: true, characterData: true, subtree: true });
 
     function render() {
         corpo.innerHTML = parcelas.map(p => `
@@ -2782,8 +2851,12 @@ if (exportPdfClienteBtn) { // Verifica se o botão existe no HTML
                 <td><label for="ren-${p.id}" class="mb-0">Op. #${p.operacao_id} · ${p.numero}/${p.total_parcelas}</label></td>
                 <td>${dataBr(p.vencimento)} ${p.vencida ? '<span class="badge text-bg-danger">vencida</span>' : ''}</td>
                 <td class="text-end d-none d-sm-table-cell">${brl(p.face)}</td>
-                <td class="text-end fw-semibold">${brl(p.saldo)}</td>
+                <td class="text-end fw-semibold">${brl(p.saldo)}${Math.abs(p.saldo - p.face) > 0.004
+                    ? `<div class="small fw-normal ${p.saldo < p.face ? 'text-success' : 'text-danger'}">${p.saldo < p.face ? 'desconto ' + brl(p.face - p.saldo) : '+ multa e juros ' + brl(p.saldo - p.face)}</div>` : ''}</td>
             </tr>`).join('');
+        document.getElementById('renovacaoRegra').textContent = 'As parcelas marcadas são quitadas pelo novo empréstimo e o valor delas sai do dinheiro que vai para o cliente. '
+            + (modo === 'presente' ? 'A vencer entram pelo valor presente (sem os juros futuros).' : 'A vencer entram pelo valor cheio da parcela.')
+            + ' Vencidas entram com a multa e os juros de hoje. (Regra em Configurações.)';
         const ops = [...new Set(parcelas.map(p => '#' + p.operacao_id))].join(', ');
         document.getElementById('renovacaoResumoTopo').textContent =
             `${parcelas.length} parcela(s) em aberto em ${ops} · saldo hoje ${brl(parcelas.reduce((s, p) => s + p.saldo, 0))}`;
@@ -2792,6 +2865,7 @@ if (exportPdfClienteBtn) { // Verifica se o botão existe no HTML
 
     async function carregar() {
         parcelas = [];
+        operacoes = {};
         ativa.checked = false;
         detalhe.style.display = 'none';
         card.style.display = 'none';
@@ -2799,7 +2873,10 @@ if (exportPdfClienteBtn) { // Verifica se o botão existe no HTML
         try {
             const j = await (await fetch('buscar_renovacao.php?tomador_id=' + encodeURIComponent(tomador.value), { cache: 'no-store' })).json();
             parcelas = j.parcelas || [];
+            operacoes = j.operacoes || {};
+            modo = j.modo || 'cheio';
         } catch (e) { parcelas = []; }
+        pintarResumo();
         if (!parcelas.length) return;
         render();
         card.style.display = 'block';
@@ -2817,7 +2894,8 @@ if (exportPdfClienteBtn) { // Verifica se o botão existe no HTML
         ? { tomador_id: tomador.value, recebiveis: selecionadas() } : null;
     window.renovacaoValida = () => novoValor() - abatimento() > 0;
     window.renovacaoRecarregar = carregar;
-    carregar();
+    // Espera a página terminar: o rascunho salvo (localStorage) volta o modo para empréstimo depois deste script.
+    window.addEventListener('load', carregar);
 })();
 </script>
 </body>

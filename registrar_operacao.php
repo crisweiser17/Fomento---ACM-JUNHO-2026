@@ -8,7 +8,8 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 // Verifica se o usuário está logado, mas retorna JSON em vez de redirecionar
-if (false) {
+if (($_SESSION['loggedin'] ?? false) !== true) {
+    http_response_code(401);
     echo json_encode(['success' => false, 'error' => 'Usuário não autenticado. Faça login novamente.']);
     exit;
 }

@@ -13,6 +13,7 @@ require_once 'auth_check.php';
 // --- FIM DEBUG ---
 
 require_once 'db_connection.php'; // Conexão $pdo
+require_once 'recebiveis_dados.php'; // recebiveis_lancar_ajuste_lucro
 
 $operacao_id = null;
 $error_message = null;
@@ -85,6 +86,8 @@ if (!isset($_GET['id']) || !is_numeric($_GET['id']) || (int)$_GET['id'] <= 0) {
                 ':status' => $novo_status,
                 ':recebivel_id' => $recebivel_id
             ]);
+            // Desfaz o desconto/multa que a renovação lançou no lucro da operação antiga.
+            recebiveis_lancar_ajuste_lucro($pdo, (int) $recebivel_id);
         }
 
         // 2b. Excluir compensações criadas por esta operação

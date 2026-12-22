@@ -155,7 +155,7 @@ try {
                 ELSE 0
             END) as amortizado,
             SUM(CASE
-                WHEN ($recebFilter) AND r.status IN ('Recebido', 'Compensado') THEN (r.valor_original - r.valor_liquido_calc)
+                WHEN ($recebFilter) AND r.status IN ('Recebido', 'Compensado') THEN (COALESCE(r.valor_recebido, r.valor_original) - r.valor_liquido_calc)
                 WHEN ($recebFilter) AND r.status = 'Parcialmente Compensado' AND r.valor_original > 0
                     THEN COALESCE(r.valor_recebido, 0) - (r.valor_liquido_calc * (COALESCE(r.valor_recebido, 0) / r.valor_original))
                 ELSE 0
@@ -322,7 +322,7 @@ try {
             DATE_FORMAT(r.data_recebimento, '%Y-%m') as mes,
             o.tipo_operacao,
             SUM(CASE
-                WHEN r.status IN ('Recebido', 'Compensado') THEN (r.valor_original - r.valor_liquido_calc)
+                WHEN r.status IN ('Recebido', 'Compensado') THEN (COALESCE(r.valor_recebido, r.valor_original) - r.valor_liquido_calc)
                 WHEN r.status = 'Parcialmente Compensado' AND r.valor_original > 0
                     THEN COALESCE(r.valor_recebido, 0) - (r.valor_liquido_calc * (COALESCE(r.valor_recebido, 0) / r.valor_original))
                 ELSE 0

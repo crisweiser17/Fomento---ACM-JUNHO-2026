@@ -81,12 +81,7 @@ function recalcularOperacaoPersistida(PDO $pdo, int $operacaoId): array
         $totalLiquido  = (float) $operacao['total_liquido_pago_calc'];
         $totalPresente = $totalLiquido;
         $totalLucro    = max(0, $totalOriginal - $totalLiquido);
-        // Renovação com abatimento: o desconto dado nas parcelas quitadas (face − valor abatido)
-        // continua saindo do lucro; sem isso, editar a operação apagaria o ajuste.
-        $stmtCusto = $pdo->prepare("SELECT COALESCE(SUM(valor_compensado - valor_presente_compensacao), 0)
-                                      FROM compensacoes WHERE operacao_principal_id = :id");
-        $stmtCusto->execute([':id' => $operacaoId]);
-        $totalLucro -= (float) $stmtCusto->fetchColumn();
+        // Renovação: o desconto das parcelas quitadas fica no ajuste_lucro da operação antiga (somado abaixo nela).
     } else {
         // Compensação já acordada continua reduzindo o líquido pago.
         $totalLiquido -= (float) ($operacao['valor_total_compensacao'] ?? 0);

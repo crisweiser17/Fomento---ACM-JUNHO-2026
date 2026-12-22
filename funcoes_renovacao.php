@@ -2,25 +2,43 @@
 /**
  * Renovação com abatimento: o cliente pega um empréstimo novo antes de quitar o anterior e o
  * saldo das parcelas abertas sai do valor liberado.
- *   - Parcela a vencer: valor presente (desconta os juros futuros à taxa da operação antiga).
+ *   - Parcela a vencer: valor cheio ou valor presente (juros futuros descontados à taxa da operação
+ *     antiga), conforme Configurações > renovacao_abatimento (padrão: cheio).
  *   - Parcela vencida: valor corrigido (multa + juros de atraso), como em toda cobrança.
- * As parcelas antigas viram 'Compensado' e ficam registradas em `compensacoes`, como no encontro
- * de contas; o desconto (face − saldo) sai do lucro da operação nova (mesma conta de
- * atualizarLucroComCompensacao, sem incluir funcoes_lucro.php, que colide com funcoes_calculo_central.php).
+ * As parcelas antigas viram 'Compensado' (valor_recebido = valor abatido) e ficam em `compensacoes`.
+ * A diferença face × abatido entra no lucro da operação ANTIGA (recebiveis_lancar_ajuste_lucro):
+ * ela fecha com o que de fato recebeu. A nova fica com o próprio lucro (parcelas − principal).
  * No empréstimo, total_liquido_pago_calc segue sendo o principal (o recálculo depende disso);
  * o abatimento fica em valor_total_compensacao e liberado em dinheiro = principal − abatimento.
  * Teste: tests/renovacao_test.php
  */
 require_once __DIR__ . '/funcoes_calculo_central.php';
 require_once __DIR__ . '/cobranca_dados.php';
+require_once __DIR__ . '/recebiveis_dados.php';
 
 const RENOVACAO_STATUS_ABERTOS = ['Em Aberto', 'Problema'];
 
+/** 'cheio' (padrão) ou 'presente'. */
+function renovacao_modo_valido(?string $modo): string
+{
+    return $modo === 'presente' ? 'presente' : 'cheio';
+}
+
+/** Regra de Configurações (config.json > renovacao_abatimento). */
+function renovacao_modo(): string
+{
+    $cfg = json_decode((string) @file_get_contents(__DIR__ . '/config.json'), true);
+    return renovacao_modo_valido($cfg['renovacao_abatimento'] ?? null);
+}
+
 /** Quanto o cliente deve hoje para quitar a parcela. $taxaMensal em decimal (0.055 = 5,5% a.m.). */
-function renovacao_saldo_parcela(float $face, string $vencimento, float $taxaMensal, string $hoje): float
+function renovacao_saldo_parcela(float $face, string $vencimento, float $taxaMensal, string $hoje, string $modo = 'presente'): float
 {
     if ($vencimento < $hoje) {
         return (float) calcularValorCorrigido($face, $vencimento)['valor_corrigido'];
+    }
+    if ($modo === 'cheio') {
+        return round($face, 2);
     }
     $dias = (int) (new DateTime($hoje))->diff(new DateTime($vencimento))->days;
     return round($face * ((1 + $taxaMensal) ** (-$dias / 30)), 2);
@@ -60,6 +78,7 @@ function renovacao_parcelas_abertas(PDO $pdo, int $tomadorId, ?array $somenteIds
     $stmt->execute($params);
 
     $hoje = date('Y-m-d');
+    $modo = renovacao_modo();
     $parcelas = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
         $face = round((float) $p['valor_original'] - (float) $p['ja_compensado'], 2);
@@ -67,7 +86,7 @@ function renovacao_parcelas_abertas(PDO $pdo, int $tomadorId, ?array $somenteIds
             continue;
         }
         $p['face'] = $face;
-        $p['saldo'] = renovacao_saldo_parcela($face, $p['data_vencimento'], (float) $p['taxa_mensal'], $hoje);
+        $p['saldo'] = renovacao_saldo_parcela($face, $p['data_vencimento'], (float) $p['taxa_mensal'], $hoje, $modo);
         $p['vencida'] = $p['data_vencimento'] < $hoje;
         $parcelas[] = $p;
     }
@@ -109,18 +128,33 @@ function renovacao_processar(PDO $pdo, int $operacaoNovaId, array $parcelas, ?in
             throw new RuntimeException("Parcela #{$p['id']} mudou de situação durante o registro.");
         }
         $obs = 'Renovação com abatimento: quitada pela operação #' . $operacaoNovaId
-            . ($p['vencida'] ? ' (vencida, com multa e juros)' : ' (a vencer, valor presente)');
+            . ($p['vencida'] ? ' (vencida, com multa e juros)' : (abs($p['saldo'] - $p['face']) < 0.01 ? ' (a vencer, valor cheio)' : ' (a vencer, valor presente)'));
         $ins->execute([$operacaoNovaId, (int) $p['id'], $p['saldo'], (float) $p['valor_original'], $p['face'],
             round((float) $p['taxa_mensal'] * 100, 4), $obs]);
+        // Desconto (ou multa) da parcela vai para o lucro da operação antiga, que recebeu esse valor.
+        recebiveis_lancar_ajuste_lucro($pdo, (int) $p['id']);
     }
-    $pdo->prepare("UPDATE operacoes SET total_lucro_liquido_calc = total_lucro_liquido_calc - ? WHERE id = ?")
-        ->execute([renovacao_custo($pdo, $operacaoNovaId), $operacaoNovaId]);
 }
 
-/** Desconto concedido (face − valor abatido) já registrado; negativo quando a multa supera o desconto. */
-function renovacao_custo(PDO $pdo, int $operacaoId): float
+/**
+ * Empréstimos que a renovação mexe: principal e quanto já recebeu, para mostrar com que resultado
+ * cada um fecha (recebido + abatido − emprestado). [operacao_id => [emprestado, recebido]]
+ */
+function renovacao_resumo_operacoes(PDO $pdo, array $operacaoIds): array
 {
-    $stmt = $pdo->prepare("SELECT COALESCE(SUM(valor_compensado - valor_presente_compensacao), 0) FROM compensacoes WHERE operacao_principal_id = ?");
-    $stmt->execute([$operacaoId]);
-    return (float) $stmt->fetchColumn();
+    $ids = array_values(array_unique(array_map('intval', $operacaoIds)));
+    if (!$ids) {
+        return [];
+    }
+    $marcas = implode(',', array_fill(0, count(RECEBIVEIS_STATUS_RECEBIDOS), '?'));
+    $stmt = $pdo->prepare("SELECT o.id, o.total_liquido_pago_calc AS emprestado,
+                COALESCE((SELECT SUM(COALESCE(r.valor_recebido, r.valor_original)) FROM recebiveis r
+                           WHERE r.operacao_id = o.id AND r.status IN ($marcas)), 0) AS recebido
+           FROM operacoes o WHERE o.id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")");
+    $stmt->execute(array_merge(RECEBIVEIS_STATUS_RECEBIDOS, $ids));
+    $out = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $o) {
+        $out[(int) $o['id']] = ['emprestado' => (float) $o['emprestado'], 'recebido' => round((float) $o['recebido'], 2)];
+    }
+    return $out;
 }
