@@ -357,8 +357,8 @@ if (PHP_SAPI === 'cli' && realpath($argv[0] ?? '') === __FILE__) {
     $confirmar = in_array('--confirmar', $argv, true);
     $soBaixas = in_array('--so-baixas', $argv, true);
     $arquivoBaixas = "$pasta/baixas.tsv";
-    if ($pasta === '' || !is_file("$pasta/clientes.csv")) {
-        fwrite(STDERR, "uso: php scripts/importar_danilinho.php <pasta_csv> [--confirmar]\n");
+    if ($pasta === '' || !is_file($soBaixas ? $arquivoBaixas : "$pasta/clientes.csv")) {
+        fwrite(STDERR, "uso: php scripts/importar_danilinho.php <pasta_csv> [--so-baixas] [--confirmar]\n");
         exit(1);
     }
     chdir(dirname(__DIR__));
