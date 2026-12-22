@@ -50,7 +50,7 @@ try {
     $page = min($f['page'], $total_pages);
     $offset = ($page - 1) * $f['per_page'];
 
-    $stmt = $pdo->prepare("SELECT r.*, o.tipo_operacao,
+    $stmt = $pdo->prepare("SELECT r.*, o.tipo_operacao, o.tipo_pagamento,
                 COALESCE(s.empresa, s.nome) AS cedente_nome,
                 COALESCE(sac.empresa, sac.nome) AS sacado_nome
             $fromSql $whereSql
@@ -141,7 +141,19 @@ function valorHtml(array $r, string $hoje): array
     return ['<div class="v-main' . ($st === 'Perdido' ? ' muted' : '') . '">' . brl($face) . '</div>', $face];
 }
 
+// Pagamento direto é o normal e não aparece; os outros mudam quem recebe o dinheiro
+const TIPOS_PAGAMENTO = [
+    'escrow'   => ['Escrow', 'O devedor paga numa conta vinculada'],
+    'indireto' => ['Indireto', 'O devedor paga o cedente, que repassa'],
+];
+
 function etiquetaHtml(array $r): string
+{
+    $pag = TIPOS_PAGAMENTO[strtolower((string) ($r['tipo_pagamento'] ?? ''))] ?? null;
+    return etiquetaStatusHtml($r) . ($pag ? ' <span class="status-pill s-neutro" title="' . $pag[1] . '">' . $pag[0] . '</span>' : '');
+}
+
+function etiquetaStatusHtml(array $r): string
 {
     if ($r['status_real'] === 'Problema') return ' <span class="status-pill s-problema">Problema</span>';
     if ($r['status_real'] === 'Parcialmente Compensado') return ' <span class="status-pill s-neutro">' . (int) $r['percentual_compensado'] . '% compensado</span>';
@@ -517,16 +529,15 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function atualizar(id, status, valor) {
-        let body = 'id=' + encodeURIComponent(id) + '&status=' + encodeURIComponent(status);
+        const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+        let body = 'id=' + encodeURIComponent(id) + '&status=' + encodeURIComponent(status) + '&csrf_token=' + encodeURIComponent(csrf);
         if (valor !== undefined && valor !== null) body += '&valor_recebido=' + encodeURIComponent(valor);
         return fetch('atualizar_status.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
             body
-        }).then(r => {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.json();
-        }).then(d => {
+        }).then(r => r.json().catch(() => ({ message: 'erro HTTP ' + r.status })))
+        .then(d => {
             if (!d.success) throw new Error(d.message || 'o servidor recusou a mudança');
             return d;
         });

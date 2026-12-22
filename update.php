@@ -225,6 +225,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
         'data_alerta' => 'DATE DEFAULT NULL',
         'cobrar_sempre' => 'TINYINT(1) NOT NULL DEFAULT 0',
         'pix_gerado_em' => 'DATETIME DEFAULT NULL',
+        // quanto a parcela já lançou no lucro da operação (juros + / desconto −), ver recebiveis_lancar_ajuste_lucro()
+        'ajuste_lucro' => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
     ];
     foreach ($recebiveis_columns as $column => $definition) {
         $queries[] = "ALTER TABLE recebiveis ADD COLUMN $column $definition";

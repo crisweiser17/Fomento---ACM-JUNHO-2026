@@ -7,6 +7,8 @@ header('Content-Type: application/json');
 require_once 'db_connection.php';
 require_once 'funcoes_calculo_central.php';
 require_once 'functions.php';
+require_once 'csrf.php';
+require_once 'recebiveis_dados.php';
 
 // --- Funções de Formatação e Estilo (Incluídas diretamente) ---
 if (!function_exists('formatHtmlStatus')) {
@@ -71,6 +73,12 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     echo json_encode($response);
     exit; // Termina o script
 }
+if (!csrf_valido()) {
+    http_response_code(403);
+    $response['message'] = 'Sessão expirada. Recarregue a página e tente de novo.';
+    echo json_encode($response);
+    exit;
+}
 if (!isset($_POST['id']) || !isset($_POST['status']) || !is_numeric($_POST['id'])) {
     $response['message'] = 'Dados inválidos.';
     echo json_encode($response);
@@ -123,28 +131,10 @@ try {
         $operacao_id = $result['operacao_id'] ?? null;
         $data_vencimento = $result['data_vencimento'] ?? null;
         $valor_original = (float)($result['valor_original'] ?? 0);
-        $valor_pago = (float)($result['valor_recebido'] ?? 0);
         
-        // Recalcular totais da operação se houver valor extra (juros/mora)
-        if ($operacao_id) {
-            $delta_lucro = 0;
-            if ($new_status === 'Recebido') {
-                $old_valor = $valor_pago > 0 ? $valor_pago : $valor_original;
-                $novo_valor = $valor_recebido !== null ? $valor_recebido : $valor_original;
-                $delta_lucro = $novo_valor - $old_valor;
-            } else {
-                // Revertendo status para Em Aberto/Problema
-                if ($valor_pago > $valor_original) {
-                    $delta_lucro = -($valor_pago - $valor_original);
-                }
-            }
-            
-            if ($delta_lucro != 0) {
-                $stmt_op = $pdo->prepare("UPDATE operacoes SET total_lucro_liquido_calc = total_lucro_liquido_calc + :delta WHERE id = :op_id");
-                $stmt_op->execute([':delta' => $delta_lucro, ':op_id' => $operacao_id]);
-            }
-        }
-        
+        // Juros (+) ou desconto (−) sobre a face entram no lucro da operação; estorno tira o que foi lançado
+        recebiveis_lancar_ajuste_lucro($pdo, $recebivel_id);
+
         $pdo->commit();
         
         // Sucesso

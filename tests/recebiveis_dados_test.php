@@ -57,3 +57,11 @@ $pares = [
     ['id' => 4, 'operacao_id' => 3, 'data_vencimento' => '2026-05-04'],
 ];
 confere('parcela n/m na ordem de vencimento', [67 => '1/3', 68 => '2/3', 69 => '3/3', 4 => '1/1'], recebiveis_parcelas($pares) + []);
+
+// --- Ajuste de lucro: quanto a parcela soma (ou tira) do lucro da operação ---
+// Exemplo real: parcela #25 de R$ 1.020,01, 265 dias de atraso, recebida com juros por R$ 1.130,51
+confere('recebida com juros soma a diferença', 110.5, recebiveis_ajuste_lucro('Recebido', 1130.51, 1020.01));
+confere('recebida com desconto tira a diferença', -20.01, recebiveis_ajuste_lucro('Recebido', 1000.0, 1020.01));
+confere('recebida pelo valor cheio (valor vazio) não muda', 0.0, recebiveis_ajuste_lucro('Recebido', null, 1020.01));
+confere('de volta em aberto não soma nada', 0.0, recebiveis_ajuste_lucro('Em Aberto', 1130.51, 1020.01));
+confere('perda não mexe aqui (tem regra própria)', 0.0, recebiveis_ajuste_lucro('Perdido', null, 1020.01));

@@ -1,6 +1,7 @@
 <?php
-// Regras da tela Recebíveis (abas, filtros, faixas de prazo, totais) sem HTML nem banco,
-// para a listagem e as exportações (.csv/.ics) filtrarem igual. Testes: tests/recebiveis_dados_test.php
+// Regras da tela Recebíveis (abas, filtros, faixas de prazo, totais) sem HTML,
+// para a listagem e as exportações (.csv/.ics) filtrarem igual, e o lançamento no lucro
+// da operação do que entrou acima/abaixo da face. Testes: tests/recebiveis_dados_test.php
 
 const RECEBIVEIS_STATUS_FECHADOS = "'Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido'";
 const RECEBIVEIS_STATUS_RECEBIDOS = ['Recebido', 'Compensado', 'Totalmente Compensado'];
@@ -191,4 +192,48 @@ function recebiveis_parcelas(array $pares): array
         }
     }
     return $saida;
+}
+
+/** Quanto a parcela soma ao lucro da operação: juros (+) ou desconto (−) sobre a face, só se recebida. */
+function recebiveis_ajuste_lucro(string $status, ?float $valorRecebido, float $face): float
+{
+    return $status === 'Recebido' && $valorRecebido !== null ? round($valorRecebido - $face, 2) : 0.0;
+}
+
+/**
+ * Leva para operacoes.total_lucro_liquido_calc a diferença entre o ajuste devido agora e o já
+ * lançado (recebiveis.ajuste_lucro). Idempotente: chamar depois de toda baixa/estorno.
+ * Parcela recebida antes desta regra tem ajuste_lucro 0, então desfazer não tira o que nunca somou.
+ */
+function recebiveis_lancar_ajuste_lucro(PDO $pdo, int $id): float
+{
+    $propria = !$pdo->inTransaction();
+    if ($propria) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $stmt = $pdo->prepare('SELECT operacao_id, status, valor_original, valor_recebido, ajuste_lucro FROM recebiveis WHERE id = ? FOR UPDATE');
+        $stmt->execute([$id]);
+        $r = $stmt->fetch(PDO::FETCH_ASSOC);
+        $delta = 0.0;
+        if ($r) {
+            $recebido = $r['valor_recebido'] !== null ? (float) $r['valor_recebido'] : null;
+            $novo = recebiveis_ajuste_lucro((string) $r['status'], $recebido, (float) $r['valor_original']);
+            $delta = round($novo - (float) $r['ajuste_lucro'], 2);
+            if ($delta != 0.0) {
+                $pdo->prepare('UPDATE operacoes SET total_lucro_liquido_calc = COALESCE(total_lucro_liquido_calc, 0) + ? WHERE id = ?')
+                    ->execute([$delta, (int) $r['operacao_id']]);
+                $pdo->prepare('UPDATE recebiveis SET ajuste_lucro = ? WHERE id = ?')->execute([$novo, $id]);
+            }
+        }
+        if ($propria) {
+            $pdo->commit();
+        }
+        return $delta;
+    } catch (Throwable $e) {
+        if ($propria && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 }

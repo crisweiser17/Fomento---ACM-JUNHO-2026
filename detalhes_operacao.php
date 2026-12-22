@@ -2079,7 +2079,8 @@ require_once 'head.php';
             feedbackDiv.innerHTML = '<div class="spinner-border spinner-border-sm text-primary" role="status"><span class="visually-hidden">Atualizando...</span></div> Atualizando status...';
             feedbackDiv.className = 'alert alert-info';
 
-            let bodyParams = 'id=' + encodeURIComponent(recebivelId) + '&status=' + encodeURIComponent(newStatus);
+            const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+            let bodyParams = 'id=' + encodeURIComponent(recebivelId) + '&status=' + encodeURIComponent(newStatus) + '&csrf_token=' + encodeURIComponent(csrf);
             if (valorRecebido !== null) {
                 bodyParams += '&valor_recebido=' + encodeURIComponent(valorRecebido);
             }
@@ -2092,12 +2093,7 @@ require_once 'head.php';
                 },
                 body: bodyParams
             })
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error(`Erro HTTP ${response.status}`);
-                }
-                return response.json();
-            })
+            .then(response => response.json().catch(() => ({ message: `Erro HTTP ${response.status}` })))
             .then(data => {
                 const closeButtonHtml = '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>';
 

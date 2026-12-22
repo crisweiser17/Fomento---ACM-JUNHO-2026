@@ -7,6 +7,7 @@
 require_once __DIR__ . '/santander_pix.php';
 require_once __DIR__ . '/funcoes_calculo_central.php';
 require_once __DIR__ . '/cobranca_dados.php';
+require_once __DIR__ . '/recebiveis_dados.php';
 
 // Status em que ainda faz sentido cobrar. Perdido entra: pagar depois = recuperação.
 const PIX_STATUS_COBRAVEIS = ['Em Aberto', 'Problema', 'Parcialmente Compensado', 'Perdido'];
@@ -69,7 +70,7 @@ function pix_buscar_recebivel(PDO $pdo, int $id): ?array
 /**
  * Dá baixa pelo Pix. UPDATE condicional = claim atômico (cron, página e tela concorrentes:
  * só um vence) e pix_e2e UNIQUE impede um pagamento quitar duas parcelas.
- * Não mexe em total_lucro_liquido_calc: mesmo comportamento da baixa manual (atualizar_status.php).
+ * Juros cobrados no Pix entram no lucro da operação, igual à baixa manual (atualizar_status.php).
  */
 function pix_baixar_recebivel(PDO $pdo, int $id, float $valorPago, string $e2e): bool
 {
@@ -80,12 +81,21 @@ function pix_baixar_recebivel(PDO $pdo, int $id, float $valorPago, string $e2e):
                                       forma_recebimento = 'Pix', pix_e2e = ?
                                 WHERE id = ? AND status IN ($marcas)");
         $stmt->execute(array_merge([$valorPago, $e2e, $id], PIX_STATUS_COBRAVEIS));
-        return $stmt->rowCount() > 0;
+        if ($stmt->rowCount() === 0) {
+            return false;
+        }
     } catch (PDOException $e) {
         // 23000 = e2e já usado em outra parcela: não baixa de novo.
         error_log("pix_baixar_recebivel id=$id e2e=$e2e: " . $e->getMessage());
         return false;
     }
+    try {
+        recebiveis_lancar_ajuste_lucro($pdo, $id);
+    } catch (PDOException $e) {
+        // A baixa já valeu; só o lucro ficou para trás. Chamar de novo corrige (é idempotente).
+        error_log("pix_baixar_recebivel id=$id: baixa feita, ajuste de lucro falhou: " . $e->getMessage());
+    }
+    return true;
 }
 
 /** Valida o cob consultado e, se for pagamento novo e integral, dá baixa. */
