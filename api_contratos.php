@@ -422,14 +422,13 @@ function gerarContrato($pdo, $operacao_id) {
         $operacao = array_merge($operacao, $cedente);
     }
     
-    // Regra 2: Validação de Tomador
+    // Regra 2: Validação de Tomador. LCMX concede mútuo feneratício também a pessoa física;
+    // para pessoa jurídica continua restrito a MEI/ME/EPP (LC 167/2019).
     if ($natureza === 'EMPRESTIMO') {
         $tipoPessoa = strtoupper((string) ($operacao['tipo_pessoa'] ?? ''));
-        if (!in_array($tipoPessoa, ['PJ', 'JURIDICA'], true)) {
-            throw new Exception("A LCMX não pode realizar operações de mútuo com pessoa física. Apenas pessoas jurídicas (MEI, ME, EPP) são permitidas.");
-        }
-        if (!in_array($porte_cliente, ['MEI', 'ME', 'EPP'])) {
-            throw new Exception("LC 167/2019 restringe operações da ESC a MEI, Microempresas e Empresas de Pequeno Porte.");
+        $tomadorPJ = in_array($tipoPessoa, ['PJ', 'JURIDICA'], true);
+        if ($tomadorPJ && !in_array($porte_cliente, ['MEI', 'ME', 'EPP'])) {
+            throw new Exception("Para pessoa jurídica, o mútuo é restrito a MEI, Microempresa e Empresa de Pequeno Porte (LC 167/2019).");
         }
     } else if ($natureza === 'DESCONTO') {
         // Validar títulos (sacado distinto do cedente)

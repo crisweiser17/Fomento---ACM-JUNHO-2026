@@ -8,7 +8,7 @@ Pelo presente **INSTRUMENTO PARTICULAR DE CONTRATO DE MÚTUO FENERATÍCIO COM AL
 **{{credor.razao_social}}**, pessoa jurídica de direito privado, constituída sob o regime da Lei Complementar nº 167/2019, inscrita no CNPJ/MF sob o nº **{{credor.documento}}**, com sede em {{credor.endereco_completo}}, neste ato representada na forma de seu Contrato Social por {{credor.representante.nome}}, {{credor.representante.nacionalidade}}, {{credor.representante.estado_civil}}, portador(a) da cédula de identidade RG nº {{credor.representante.rg}} e inscrito(a) no CPF/MF sob o nº {{credor.representante.cpf}}, doravante denominada simplesmente **"MUTUANTE"** ou **"CREDORA"**;
 
 **MUTUÁRIO / DEVEDOR FIDUCIANTE:**<br />
-**{{devedor.razao_social}}**, {{devedor.descricao_juridica}}, inscrita no CNPJ/MF sob o nº **{{devedor.cnpj}}**, enquadrada como **{{devedor.porte}}** nos termos da Lei Complementar nº 123/2006, com sede em {{devedor.endereco_completo}}, neste ato representada por {{devedor.representante.nome}}, {{devedor.representante.nacionalidade}}, {{devedor.representante.estado_civil}}, {{devedor.representante.profissao}}, portador(a) da cédula de identidade RG nº {{devedor.representante.rg}} e inscrito(a) no CPF/MF sob o nº {{devedor.representante.cpf}}, residente e domiciliado(a) em {{devedor.representante.endereco}}, doravante denominado simplesmente **"MUTUÁRIO"** ou **"DEVEDOR"**;
+{{#devedor.pessoa_juridica}}**{{devedor.nome_exibicao}}**, {{devedor.descricao_juridica}}, inscrita no CNPJ/MF sob o nº **{{devedor.cnpj}}**, enquadrada como **{{devedor.porte}}** nos termos da Lei Complementar nº 123/2006, com sede em {{devedor.endereco_completo}}, neste ato representada por {{devedor.representante.nome}}, {{devedor.representante.nacionalidade}}, {{devedor.representante.estado_civil}}, {{devedor.representante.profissao}}, portador(a) da cédula de identidade RG nº {{devedor.representante.rg}} e inscrito(a) no CPF/MF sob o nº {{devedor.representante.cpf}}, residente e domiciliado(a) em {{devedor.representante.endereco}}, doravante denominado simplesmente **"MUTUÁRIO"** ou **"DEVEDOR"**;{{/devedor.pessoa_juridica}}{{^devedor.pessoa_juridica}}**{{devedor.nome_completo}}**, {{devedor.nacionalidade}}, {{devedor.estado_civil}}, {{devedor.profissao}}, portador(a) da cédula de identidade RG nº {{devedor.rg}} e inscrito(a) no CPF/MF sob o nº **{{devedor.cpf}}**, residente e domiciliado(a) em {{devedor.endereco_completo}}, doravante denominado(a) simplesmente **"MUTUÁRIO"** ou **"DEVEDOR"**;{{/devedor.pessoa_juridica}}
 
 **AVALISTA / GARANTIDOR SOLIDÁRIO:**<br />
 **{{avalista.nome}}**, {{avalista.nacionalidade}}, {{avalista.estado_civil}}, {{avalista.profissao}}, portador(a) da cédula de identidade RG nº {{avalista.rg}} e inscrito(a) no CPF/MF sob o nº **{{avalista.cpf}}**, residente e domiciliado(a) em {{avalista.endereco_completo}}{{#avalista.casado}}, casado(a) sob o regime de {{avalista.regime_casamento}} com **{{avalista.conjuge.nome}}**, inscrito(a) no CPF/MF sob o nº {{avalista.conjuge.cpf}}, que comparece ao presente ato em outorga uxória/marital, nos termos do art. 1.647, inciso III, do Código Civil{{/avalista.casado}}, doravante denominado(a) simplesmente **"AVALISTA"**;
@@ -21,7 +21,7 @@ Têm entre si justo e contratado o presente Contrato de Mútuo Feneratício com 
 
 **CONSIDERANDO** que a MUTUANTE é Empresa Simples de Crédito (ESC), constituída nos termos da Lei Complementar nº 167/2019, tendo por objeto social a realização de operações de empréstimo, financiamento e desconto de títulos de crédito com recursos exclusivamente próprios, destinadas a microempreendedores individuais, microempresas e empresas de pequeno porte;
 
-**CONSIDERANDO** que o MUTUÁRIO declara e comprova, por documentação hábil anexa, possuir o enquadramento legal de **{{devedor.porte}}**, conforme Lei Complementar nº 123/2006;
+{{#devedor.pessoa_juridica}}**CONSIDERANDO** que o MUTUÁRIO declara e comprova, por documentação hábil anexa, possuir o enquadramento legal de **{{devedor.porte}}**, conforme Lei Complementar nº 123/2006;{{/devedor.pessoa_juridica}}
 
 **CONSIDERANDO** que o MUTUÁRIO solicitou à MUTUANTE a concessão de empréstimo em dinheiro, mediante a constituição de garantia real sobre bem móvel infungível e garantia fidejussória por meio de aval;
 
@@ -35,7 +35,7 @@ Têm entre si justo e contratado o presente Contrato de Mútuo Feneratício com 
 
 **1.1.** A MUTUANTE entrega neste ato ao MUTUÁRIO, a título de mútuo feneratício, a quantia de **R$ {{operacao.valor_principal}}** ({{operacao.valor_principal_extenso}}), que o MUTUÁRIO declara receber em sua integralidade, por meio de {{operacao.forma_liberacao}}, dando por este ato plena, rasa e geral quitação da entrega do capital.
 
-**1.2.** O valor ora mutuado será destinado pelo MUTUÁRIO para fomento de sua atividade empresarial, podendo ser aplicado conforme critério exclusivo do MUTUÁRIO, nos limites de seu objeto social.
+{{#devedor.pessoa_juridica}}**1.2.** O valor ora mutuado será destinado pelo MUTUÁRIO para fomento de sua atividade empresarial, podendo ser aplicado conforme critério exclusivo do MUTUÁRIO, nos limites de seu objeto social.{{/devedor.pessoa_juridica}}{{^devedor.pessoa_juridica}}**1.2.** O valor ora mutuado será aplicado pelo MUTUÁRIO conforme seu critério exclusivo.{{/devedor.pessoa_juridica}}
 
 **1.3.** O valor total da dívida, considerando-se o capital e os encargos pactuados neste Contrato, pago na forma ordinária prevista na Cláusula 2ª, totaliza **R$ {{operacao.valor_total_devido}}** ({{operacao.valor_total_devido_extenso}}).
 
@@ -266,7 +266,7 @@ CPF: {{credor.representante.cpf}}</p>
 <p class="sig-role">MUTUÁRIO / DEVEDOR FIDUCIANTE:</p>
 <div class="sig-space"></div>
 <div class="sig-line"></div>
-<p class="sig-name"><strong>{{devedor.razao_social}}</strong><br />
+<p class="sig-name"><strong>{{devedor.nome_exibicao}}</strong><br />
 CNPJ: {{devedor.cnpj}}<br />
 p.p.: {{devedor.representante.nome}}<br />
 CPF: {{devedor.representante.cpf}}</p>
