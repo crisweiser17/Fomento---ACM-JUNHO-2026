@@ -186,6 +186,10 @@ require_once 'head.php';
                         <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
                         <input type="search" class="form-control" name="search" aria-label="Buscar cliente"
                                placeholder="Nome, CPF/CNPJ ou telefone" value="<?php echo htmlspecialchars($q['search']); ?>">
+                        <?php if ($q['search'] !== ''): ?>
+                            <a href="<?php echo htmlspecialchars(clUrl(['search' => null])); ?>" class="btn btn-outline-secondary"
+                               title="Limpar busca" aria-label="Limpar busca"><i class="bi bi-x-lg"></i> Limpar</a>
+                        <?php endif; ?>
                     </div>
                 </form>
                 <a href="form_cliente.php" class="btn btn-primary"><i class="bi bi-plus-lg"></i> Novo cliente</a>
