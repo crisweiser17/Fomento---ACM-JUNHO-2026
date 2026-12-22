@@ -88,28 +88,29 @@ try {
     // 3.2. Lucro Retido (após distribuição aos sócios)
     $lucro_retido = $lucro_liquido - $total_distribuido;
 
-    // 4. Títulos Atrasados — snapshot ao final do mês filtrado.
-    // Mostra todos os recebíveis ainda em aberto cujo vencimento já tinha passado
-    // até o último dia do mês selecionado (visão cumulativa, não só vencidos no mês).
+    // 4. Títulos Atrasados — como estava no último dia do mês filtrado (ou hoje, no mês corrente):
+    // venceu até lá e ainda não tinha sido pago nem dado como perda naquela data.
     $ultimoDiaMes = date('Y-m-t', strtotime("$ano-$mes-01"));
+    $corte = min($ultimoDiaMes, date('Y-m-d'));
     $sqlAtrasados = "
         SELECT
             r.id,
             r.data_vencimento,
             r.valor_original,
-            DATEDIFF(CURDATE(), r.data_vencimento) as dias_atraso,
+            DATEDIFF(?, r.data_vencimento) as dias_atraso,
             COALESCE(s.empresa, s.nome, c.empresa, c.nome, 'Não informado') as pagador_nome
         FROM recebiveis r
         JOIN operacoes o ON r.operacao_id = o.id
         LEFT JOIN clientes s ON r.sacado_id = s.id
         LEFT JOIN clientes c ON o.cedente_id = c.id
-        WHERE r.status IN ('Problema', 'Em Aberto')
-          AND r.data_vencimento < CURDATE()
-          AND r.data_vencimento <= ?
+        WHERE r.data_vencimento < ?
+          AND (r.status IN ('Problema', 'Em Aberto')
+               OR (r.status IN ('Recebido', 'Compensado', 'Parcialmente Compensado') AND DATE(r.data_recebimento) > ?)
+               OR (r.status = 'Perdido' AND COALESCE(r.data_perda, CURDATE()) > ?))
         ORDER BY r.data_vencimento ASC
     ";
     $stmtAtrasados = $pdo->prepare($sqlAtrasados);
-    $stmtAtrasados->execute([$ultimoDiaMes]);
+    $stmtAtrasados->execute([$corte, $corte, $corte, $corte]);
     $titulos_atrasados = $stmtAtrasados->fetchAll(PDO::FETCH_ASSOC);
 
     echo json_encode([

@@ -610,6 +610,11 @@ async function excluirDistribuicao(id) {
     }
 }
 
+// Os botões e formulários chamam estas funções pelo onclick/onsubmit, que só enxerga o escopo global.
+Object.assign(window, { carregarDados, salvarDespesa, excluirDespesa, salvarDistribuicao, excluirDistribuicao });
+// Trocar mês ou ano já carrega (o Filtrar continua valendo).
+['mesFiltro', 'anoFiltro'].forEach(id => document.getElementById(id).addEventListener('change', carregarDados));
+
 // Carregar dados iniciais
 carregarDados();
 
