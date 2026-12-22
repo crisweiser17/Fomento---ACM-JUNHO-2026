@@ -7,6 +7,7 @@ require_once 'csrf.php';
 require_once 'cobranca_dados.php';
 require_once 'cobranca_mensagens.php';
 require_once 'whatsapp_helpers.php';
+require_once 'cobranca_botoes.php';
 
 $abas = [
     'clientes' => ['icone' => 'bi-people-fill', 'titulo' => 'Por cliente'],
@@ -48,20 +49,6 @@ function pill_atraso(int $dias): string
 {
     $classe = $dias > 90 ? 'at-grave' : ($dias > 30 ? 'at-alto' : 'at-leve');
     return '<span class="atraso-pill ' . $classe . '">' . $dias . ($dias === 1 ? ' dia' : ' dias') . '</span>';
-}
-
-/** Botão que abre o WhatsApp com a mensagem pronta (form POST em aba nova). */
-function botao_whatsapp(string $campo, int $id, ?string $telefone, string $rotulo, int $clienteId): string
-{
-    if (whatsapp_telefone_envio($telefone) === '') {
-        return '<a href="form_cliente.php?id=' . $clienteId . '" class="btn btn-sm btn-outline-secondary" title="Cadastre o WhatsApp do cliente">'
-            . '<i class="bi bi-telephone-x"></i> Sem WhatsApp</a>';
-    }
-    return '<form method="post" action="cobranca_whatsapp.php" target="_blank" class="d-inline form-cobrar">'
-        . csrf_field()
-        . '<input type="hidden" name="' . $campo . '" value="' . $id . '">'
-        . '<button type="submit" class="btn btn-sm btn-success" data-no-loading><i class="bi bi-whatsapp"></i> ' . htmlspecialchars($rotulo) . '</button>'
-        . '</form>';
 }
 
 function botao_perda_parcela(array $l): string

@@ -1,459 +1,244 @@
 <?php require_once 'auth_check.php'; ?><?php
+// Home: o que fazer hoje. Atrasado (por devedor) → vence em 7 dias → atalhos. Dados: home_dados.php
 require_once 'db_connection.php';
+require_once 'home_dados.php';
+require_once 'cobranca_botoes.php';
 
-// --- App config (nome/versão) ---
 $homeConfigPath = __DIR__ . '/config.json';
 $homeAppCfg = file_exists($homeConfigPath) ? (json_decode(file_get_contents($homeConfigPath), true) ?: []) : [];
-$homeAppName    = $homeAppCfg['app_name']    ?? 'FACTOR';
-$homeAppVersion = $homeAppCfg['app_version'] ?? '';
+$homeAppName = $homeAppCfg['app_name'] ?? 'FACTOR';
 
-// --- Saudação pelo horário ---
 $hora = (int) date('H');
-if ($hora < 12) {
-    $saudacao = 'Bom dia';
-} elseif ($hora < 18) {
-    $saudacao = 'Boa tarde';
-} else {
-    $saudacao = 'Boa noite';
-}
-$usuarioNome = $_SESSION['user_email'] ?? null;
-if ($usuarioNome) {
-    $usuarioNome = ucfirst(explode('@', $usuarioNome)[0]);
-}
+$saudacao = $hora < 12 ? 'Bom dia' : ($hora < 18 ? 'Boa tarde' : 'Boa noite');
+$usuarioNome = isset($_SESSION['user_email']) ? ucfirst(explode('@', $_SESSION['user_email'])[0]) : null;
+$hoje = date('Y-m-d');
+$diasSemana = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+$meses = [1 => 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+$dataExtenso = $diasSemana[(int) date('w')] . ', ' . (int) date('j') . ' de ' . $meses[(int) date('n')];
 
-// --- KPIs do ecossistema (degradam silenciosamente se a query falhar) ---
-$kpis = [
-    'leads_ativos'      => null,
-    'clientes'          => null,
-    'ops_abertas'       => null,
-    'volume_aberto'     => null,
-];
-
-$openStatuses = "('Em Aberto', 'Parcialmente Compensado', 'Problema')";
-
+$erroDados = false;
 try {
-    $kpis['leads_ativos'] = (int) $pdo->query(
+    $resumo = home_resumo(cobranca_buscar_vencidos($pdo), home_buscar_vencendo($pdo), $hoje);
+    $aVencer = home_total_a_vencer($pdo);
+} catch (Throwable $e) {
+    error_log('home.php: ' . $e->getMessage());
+    $erroDados = true;
+    $resumo = home_resumo([], [], $hoje);
+    $aVencer = ['qtd' => 0, 'total' => 0.0];
+}
+
+$leadsAtivos = null;
+try {
+    $leadsAtivos = (int) $pdo->query(
         "SELECT COUNT(*) FROM leads WHERE estagio IN ('novo','visita_agendada','visita_feita','aprovado')"
     )->fetchColumn();
-} catch (Throwable $e) { /* ignore */ }
-
-try {
-    $kpis['clientes'] = (int) $pdo->query("SELECT COUNT(*) FROM clientes")->fetchColumn();
-} catch (Throwable $e) { /* ignore */ }
-
-try {
-    $kpis['ops_abertas'] = (int) $pdo->query(
-        "SELECT COUNT(*) FROM operacoes WHERE status IN $openStatuses"
-    )->fetchColumn();
-} catch (Throwable $e) { /* ignore */ }
-
-try {
-    $kpis['volume_aberto'] = (float) $pdo->query(
-        "SELECT COALESCE(SUM(valor), 0) FROM operacoes WHERE status IN $openStatuses"
-    )->fetchColumn();
-} catch (Throwable $e) { /* ignore */ }
-
-function homeFmtNum(?float $n): string
-{
-    return $n === null ? '—' : number_format($n, 0, ',', '.');
-}
-function homeFmtMoeda(?float $n): string
-{
-    return $n === null ? '—' : 'R$ ' . number_format($n, 0, ',', '.');
-}
-function homeFmtMoeda2(?float $n): string
-{
-    return $n === null ? '—' : 'R$ ' . number_format($n, 2, ',', '.');
+} catch (Throwable $e) {
+    error_log('home.php leads: ' . $e->getMessage());
 }
 
-// --- Recebíveis vencendo nos próximos 7 dias (em aberto) ---
-$recVencendo      = [];
-$recVencendoTotal = 0.0;
-try {
-    $stmt = $pdo->query(
-        "SELECT r.id, r.operacao_id, r.data_vencimento,
-                (r.valor_original - COALESCE(r.valor_recebido, 0)) AS valor_aberto,
-                sac.empresa AS sacado_nome,
-                ced.empresa AS cedente_nome
-         FROM recebiveis r
-         LEFT JOIN operacoes o   ON r.operacao_id = o.id
-         LEFT JOIN clientes ced  ON o.cedente_id = ced.id
-         LEFT JOIN clientes sac  ON r.sacado_id = sac.id
-         WHERE r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido')
-           AND r.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)
-         ORDER BY r.data_vencimento ASC, valor_aberto DESC"
-    );
-    $recVencendo = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($recVencendo as $r) {
-        $recVencendoTotal += (float) $r['valor_aberto'];
-    }
-} catch (Throwable $e) { /* degrada silenciosamente */ }
+$atrasado = $resumo['atrasado'];
+$semana = $resumo['semana'];
+$fimSemana = date('d/m', strtotime('+' . HOME_DIAS_SEMANA . ' days'));
 
-// Rótulo relativo do vencimento (hoje / amanhã / em N dias)
-function homeVencimentoLabel(string $dataVenc): array
+function homeMoeda(float $n, int $casas = 2): string
 {
-    $hoje = new DateTime('today');
-    $venc = new DateTime($dataVenc);
-    $dias = (int) $hoje->diff($venc)->format('%r%a');
-
-    if ($dias <= 0) {
-        return ['Hoje', 'danger'];
-    }
-    if ($dias === 1) {
-        return ['Amanhã', 'warn'];
-    }
-    return ["Em {$dias} dias", 'warn'];
+    return 'R$ ' . number_format($n, $casas, ',', '.');
+}
+function homePlural(int $n, string $um, string $varios): string
+{
+    return $n . ' ' . ($n === 1 ? $um : $varios);
 }
 
-// --- Ações prioritárias do dia a dia (fluxo de operação: simular → operar → conferir) ---
-$acoesPrioritarias = [
-    [
-        'url'       => 'simulacao.php',
-        'icone'     => 'bi-calculator',
-        'titulo'    => 'Simular nova operação',
-        'descricao' => 'Calcule taxas e monte uma nova antecipação em segundos.',
-        'cta'       => 'Começar simulação',
-    ],
-    [
-        'url'       => 'listar_operacoes.php',
-        'icone'     => 'bi-list-ul',
-        'titulo'    => 'Operações existentes',
-        'descricao' => 'Acompanhe, edite e gerencie as operações em andamento.',
-        'cta'       => 'Ver operações',
-    ],
-    [
-        'url'       => 'listar_recebiveis.php',
-        'icone'     => 'bi-list-check',
-        'titulo'    => 'Recebíveis',
-        'descricao' => 'Controle os recebíveis, vencimentos e compensações.',
-        'cta'       => 'Ver recebíveis',
-    ],
-];
-
-// --- Acessos rápidos secundários (cadastros, consultas e gestão) ---
-$acessosRapidos = [
-    ['url' => 'form_lead.php',           'icon' => 'bi-plus-circle',  'label' => 'Novo Lead',       'accent' => 'leads'],
-    ['url' => 'form_cliente.php',        'icon' => 'bi-person-plus',  'label' => 'Novo Cliente',    'accent' => 'clientes'],
-    ['url' => 'kanban_leads.php',        'icon' => 'bi-kanban',       'label' => 'Esteira de Venda', 'accent' => 'leads'],
-    ['url' => 'listar_clientes.php',     'icon' => 'bi-people',       'label' => 'Listar Clientes', 'accent' => 'clientes'],
-    ['url' => 'dashboard_financeiro.php', 'icon' => 'bi-graph-up',    'label' => 'Relatórios',      'accent' => 'relatorios'],
-    ['url' => 'config.php',              'icon' => 'bi-gear-fill',    'label' => 'Configurações',   'accent' => 'config'],
+$atalhos = [
+    ['url' => 'listar_operacoes.php',  'icon' => 'bi-list-ul',     'label' => 'Operações'],
+    ['url' => 'listar_recebiveis.php', 'icon' => 'bi-list-check',  'label' => 'Recebíveis'],
+    ['url' => 'cobranca.php',          'icon' => 'bi-bell',        'label' => 'Cobrança',        'n' => $atrasado['qtd'], 'tom' => 'danger'],
+    ['url' => 'form_cliente.php',      'icon' => 'bi-person-plus', 'label' => 'Novo cliente'],
+    ['url' => 'kanban_leads.php',      'icon' => 'bi-kanban',      'label' => 'Esteira de venda', 'n' => $leadsAtivos, 'tom' => 'neutro'],
+    ['url' => 'dashboard_financeiro.php', 'icon' => 'bi-graph-up', 'label' => 'Relatórios'],
 ];
 
 $pageTitle = 'Início — ' . $homeAppName;
 require_once 'head.php';
 ?>
     <style>
-        /* Home: visual de ecossistema. Tokens vêm de theme.css. */
-        .home-hero {
-            background: var(--app-hero-grad);
-            color: #fff;
-            border-radius: var(--app-radius-lg);
-            padding: 30px 32px;
-            margin-bottom: var(--app-gap);
-            box-shadow: var(--app-shadow);
-            position: relative;
-            overflow: hidden;
-        }
-        .home-hero::after {
-            content: "";
-            position: absolute;
-            right: -60px;
-            top: -60px;
-            width: 260px;
-            height: 260px;
-            background: rgba(255, 255, 255, 0.06);
-            border-radius: 50%;
-        }
-        .home-hero .hero-brand {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 0.78rem;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            font-weight: 700;
-            opacity: 0.85;
-        }
-        .home-hero h1 {
-            font-size: 1.7rem;
-            font-weight: 700;
-            margin: 10px 0 4px;
-        }
-        .home-hero p {
-            margin: 0;
-            opacity: 0.9;
-            font-size: 0.95rem;
-            max-width: 640px;
-        }
+        .home-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: var(--app-gap); }
+        .home-head h1 { font-size: 1.45rem; font-weight: 700; margin: 0; }
+        .home-head .sub { color: var(--app-neutral); font-size: .9rem; }
 
-        /* Faixa de KPIs do ecossistema */
-        .home-kpis {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 12px;
-            margin-bottom: var(--app-gap);
-        }
-        @media (max-width: 992px) { .home-kpis { grid-template-columns: repeat(2, 1fr); } }
-        @media (max-width: 576px) { .home-kpis { grid-template-columns: 1fr; } }
+        .home-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: var(--app-gap); }
+        .home-stat { display: block; background: var(--app-surface); border: 1px solid var(--app-border); border-left: 4px solid var(--app-info);
+                     border-radius: var(--app-radius); padding: 14px 16px; text-decoration: none; color: var(--app-ink);
+                     transition: box-shadow .15s ease, border-color .15s ease; }
+        .home-stat:hover { box-shadow: var(--app-shadow); color: var(--app-ink); }
+        .home-stat .l { font-size: .8rem; font-weight: 600; color: var(--app-neutral); }
+        .home-stat .v { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; margin: 2px 0; }
+        .home-stat .d { font-size: .8rem; color: var(--app-neutral); }
+        .home-stat.t-danger { border-left-color: var(--app-danger); }
+        .home-stat.t-danger .v { color: var(--app-danger); }
+        .home-stat.t-warn { border-left-color: var(--app-warn); }
+        .home-stat.t-zero { border-left-color: var(--app-border); }
+        .home-stat.t-zero .v { color: var(--app-neutral); }
 
-        /* Título de seção do hub */
-        .home-section-title {
-            display: flex;
-            align-items: baseline;
-            gap: 10px;
-            margin: 4px 0 14px;
-        }
-        .home-section-title h2 { font-size: 1.05rem; font-weight: 700; margin: 0; }
-        .home-section-title .hint { font-size: 0.82rem; color: var(--app-neutral); }
+        .home-body { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: var(--app-gap); align-items: start; }
 
-        /* Ações prioritárias — cards grandes, o foco do dia a dia */
-        .primary-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: var(--app-gap);
-            margin-bottom: 26px;
-        }
-        @media (max-width: 992px) { .primary-grid { grid-template-columns: repeat(2, 1fr); } }
-        @media (max-width: 576px) { .primary-grid { grid-template-columns: 1fr; } }
+        .home-grp { background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--app-radius-lg); overflow: hidden; margin-bottom: var(--app-gap); }
+        .home-grp-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 12px 16px; border-bottom: 1px solid var(--app-border); background: var(--app-surface-2); }
+        .home-grp-h .t { font-weight: 700; }
+        .home-grp-h .hint { font-size: .8rem; color: var(--app-neutral); }
+        .home-grp-h .tot { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .home-grp-h.is-danger { background: var(--app-danger-soft); }
+        .home-grp-h.is-danger .t, .home-grp-h.is-danger .tot { color: var(--app-danger); }
+        .home-faixas { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--app-border); }
+        .home-faixas .filter-chip b { font-variant-numeric: tabular-nums; }
 
-        .action-card {
-            background: var(--app-surface);
-            border: 1px solid var(--app-border);
-            border-radius: var(--app-radius-lg);
-            padding: 22px;
-            display: flex;
-            flex-direction: column;
-            text-decoration: none;
-            color: inherit;
-            transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
-        }
-        .action-card:hover {
-            transform: translateY(-2px);
-            box-shadow: var(--app-shadow);
-            border-color: var(--app-info-border);
-            color: inherit;
-        }
-        .action-card.is-primary {
-            background: var(--app-hero-grad);
-            border-color: transparent;
-            color: #fff;
-        }
-        .action-card .ac-icon {
-            width: 50px;
-            height: 50px;
-            border-radius: 13px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.55rem;
-            margin-bottom: 14px;
-            background: var(--app-info-soft);
-            color: var(--app-info);
-        }
-        .action-card.is-primary .ac-icon { background: rgba(255, 255, 255, 0.16); color: #fff; }
-        .action-card .ac-title { font-size: 1.12rem; font-weight: 700; margin: 0 0 4px; }
-        .action-card .ac-desc {
-            font-size: 0.88rem;
-            color: var(--app-neutral);
-            margin: 0 0 16px;
-            line-height: 1.45;
-            flex: 1;
-        }
-        .action-card.is-primary .ac-desc { color: rgba(255, 255, 255, 0.88); }
-        .action-card .ac-cta {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            font-weight: 600;
-            font-size: 0.9rem;
-            color: var(--app-info);
-        }
-        .action-card.is-primary .ac-cta { color: #fff; }
-        .action-card:hover .ac-cta .arrow { transform: translateX(3px); }
-        .action-card .ac-cta .arrow { transition: transform 0.15s ease; }
+        /* linha: quem | ação | valor (valor colado na borda direita, alinhado com o total do cabeçalho) */
+        .home-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(7.5rem, auto); gap: 6px 14px; align-items: center; padding: 11px 16px; border-bottom: 1px solid var(--app-border); }
+        .home-row:last-child { border-bottom: 0; }
+        .home-row .who { font-weight: 600; overflow-wrap: anywhere; }
+        .home-row .ctx { font-size: .8rem; color: var(--app-neutral); }
+        .home-row .ctx a { color: inherit; }
+        .home-row .val { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+        .home-row .val.loss { color: var(--app-danger); }
+        .home-row .act form { margin: 0; }
+        .home-grp-foot { padding: 10px 16px; font-size: .85rem; }
+        .home-vazio { padding: 16px; color: var(--app-neutral); }
+        .home-vazio i { color: var(--app-profit); }
 
-        /* Acessos rápidos — tiles compactos */
-        .quick-grid {
-            display: grid;
-            grid-template-columns: repeat(6, 1fr);
-            gap: 12px;
-        }
-        @media (max-width: 992px) { .quick-grid { grid-template-columns: repeat(3, 1fr); } }
-        @media (max-width: 576px) { .quick-grid { grid-template-columns: repeat(2, 1fr); } }
+        .home-side { background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--app-radius-lg); padding: 12px; }
+        .home-side h2 { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--app-neutral); margin: 4px 6px 8px; }
+        .home-side a { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: var(--app-radius-sm); text-decoration: none; color: var(--app-ink); font-weight: 600; }
+        .home-side a:hover { background: var(--app-surface-2); }
+        .home-side a > i { color: var(--app-info); width: 18px; }
+        .home-side .status-pill { margin-left: auto; }
 
-        .quick-tile {
-            background: var(--app-surface);
-            border: 1px solid var(--app-border);
-            border-radius: var(--app-radius);
-            padding: 16px 12px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
-            gap: 8px;
-            text-decoration: none;
-            color: var(--app-ink);
-            transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+        @media (max-width: 991.98px) {
+            .home-body { grid-template-columns: 1fr; }
         }
-        .quick-tile:hover {
-            transform: translateY(-2px);
-            box-shadow: var(--app-shadow);
-            border-color: var(--app-info-border);
-            color: var(--app-ink);
+        @media (max-width: 575.98px) {
+            .home-stats { grid-template-columns: 1fr; gap: 10px; }
+            .home-row { grid-template-columns: minmax(0, 1fr) auto; }
+            .home-row .act { grid-column: 1; grid-row: 2; }
+            .home-row .val { grid-column: 2; grid-row: 1; }
         }
-        .quick-tile .qt-icon {
-            width: 40px;
-            height: 40px;
-            border-radius: 11px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.2rem;
-            background: var(--app-info-soft);
-            color: var(--app-info);
-        }
-        /* Acentos por domínio — dieta de cor, variações suaves da marca */
-        .quick-tile .qt-icon.a-leads      { background: var(--app-info-soft);   color: var(--app-info); }
-        .quick-tile .qt-icon.a-clientes   { background: var(--app-profit-soft); color: var(--app-profit); }
-        .quick-tile .qt-icon.a-relatorios { background: var(--app-warn-soft);   color: var(--app-warn); }
-        .quick-tile .qt-icon.a-config     { background: #eef0f3;                color: var(--app-neutral); }
-        .quick-tile .qt-label { font-size: 0.84rem; font-weight: 600; line-height: 1.2; }
     </style>
 
     <div class="container-fluid px-3 px-md-4 mt-4 app-shell-width">
 
-        <!-- Hero -->
-        <section class="home-hero">
-            <span class="hero-brand"><i class="bi bi-cash-coin"></i> <?php echo htmlspecialchars($homeAppName); ?></span>
-            <h1><?php echo $saudacao; ?><?php echo $usuarioNome ? ', ' . htmlspecialchars($usuarioNome) : ''; ?>!</h1>
-            <p>Bem-vindo ao painel central. Escolha um módulo abaixo para gerenciar leads, operações, clientes e relatórios do seu ecossistema de factoring.</p>
-        </section>
+        <header class="home-head">
+            <div>
+                <h1><?php echo $saudacao; ?><?php echo $usuarioNome ? ', ' . htmlspecialchars($usuarioNome) : ''; ?></h1>
+                <div class="sub"><?php echo $dataExtenso; ?></div>
+            </div>
+            <a class="btn btn-primary" href="simulacao.php"><i class="bi bi-calculator me-1"></i> Nova simulação</a>
+        </header>
 
-        <!-- KPIs -->
-        <section class="home-kpis">
-            <div class="kpi-card">
-                <div class="k-icon b-blue"><i class="bi bi-funnel-fill"></i></div>
-                <div class="k-label">Leads ativos</div>
-                <div class="k-value"><?php echo homeFmtNum($kpis['leads_ativos']); ?></div>
-            </div>
-            <div class="kpi-card">
-                <div class="k-icon b-green"><i class="bi bi-people-fill"></i></div>
-                <div class="k-label">Clientes</div>
-                <div class="k-value"><?php echo homeFmtNum($kpis['clientes']); ?></div>
-            </div>
-            <div class="kpi-card">
-                <div class="k-icon b-warn"><i class="bi bi-journal-text"></i></div>
-                <div class="k-label">Operações em aberto</div>
-                <div class="k-value"><?php echo homeFmtNum($kpis['ops_abertas']); ?></div>
-            </div>
-            <div class="kpi-card">
-                <div class="k-icon b-blue"><i class="bi bi-cash-stack"></i></div>
-                <div class="k-label">Volume em aberto</div>
-                <div class="k-value"><?php echo homeFmtMoeda($kpis['volume_aberto']); ?></div>
-            </div>
-        </section>
+        <?php if ($erroDados): ?>
+            <div class="alert alert-warning">Não foi possível carregar os vencimentos. Rode a atualização do banco (update.php) e recarregue.</div>
+        <?php endif; ?>
 
-        <!-- Ações prioritárias: o fluxo de operação do dia a dia -->
-        <div class="home-section-title">
-            <h2>Operar agora</h2>
-            <span class="hint">o que você mais usa no dia a dia</span>
-        </div>
-        <section class="primary-grid">
-            <?php foreach ($acoesPrioritarias as $i => $acao): ?>
-            <a class="action-card <?php echo $i === 0 ? 'is-primary' : ''; ?>" href="<?php echo htmlspecialchars($acao['url']); ?>">
-                <span class="ac-icon"><i class="bi <?php echo $acao['icone']; ?>"></i></span>
-                <h3 class="ac-title"><?php echo htmlspecialchars($acao['titulo']); ?></h3>
-                <p class="ac-desc"><?php echo htmlspecialchars($acao['descricao']); ?></p>
-                <span class="ac-cta"><?php echo htmlspecialchars($acao['cta']); ?> <i class="bi bi-arrow-right arrow"></i></span>
+        <section class="home-stats">
+            <a class="home-stat <?php echo $atrasado['qtd'] ? 't-danger' : 't-zero'; ?>" href="cobranca.php">
+                <div class="l">Atrasado</div>
+                <div class="v"><?php echo homeMoeda($atrasado['total'], 0); ?></div>
+                <div class="d">
+                    <?php echo $atrasado['qtd']
+                        ? homePlural($atrasado['qtd'], 'parcela', 'parcelas') . ' · ' . homePlural(count($atrasado['devedores']), 'devedor', 'devedores') . ' · com juros de hoje'
+                        : 'nenhuma parcela atrasada'; ?>
+                </div>
             </a>
-            <?php endforeach; ?>
+            <a class="home-stat <?php echo $semana['qtd'] ? 't-warn' : 't-zero'; ?>" href="listar_recebiveis.php?quick_filter=vencendo_7_dias">
+                <div class="l">Vence nos próximos <?php echo HOME_DIAS_SEMANA; ?> dias</div>
+                <div class="v"><?php echo homeMoeda($semana['total'], 0); ?></div>
+                <div class="d">
+                    <?php echo $semana['qtd']
+                        ? homePlural($semana['qtd'], 'parcela', 'parcelas') . ($semana['hoje'] ? ' · ' . $semana['hoje'] . ' hoje' : '')
+                        : 'nada vence até ' . $fimSemana; ?>
+                </div>
+            </a>
+            <a class="home-stat <?php echo $aVencer['qtd'] ? '' : 't-zero'; ?>" href="listar_recebiveis.php?quick_filter=a_receber">
+                <div class="l">A vencer</div>
+                <div class="v"><?php echo homeMoeda($aVencer['total'], 0); ?></div>
+                <div class="d"><?php echo $aVencer['qtd'] ? homePlural($aVencer['qtd'], 'parcela', 'parcelas') . ' de hoje em diante' : 'nada a vencer'; ?></div>
+            </a>
         </section>
 
-        <!-- Recebíveis vencendo nos próximos 7 dias -->
-        <div class="home-section-title">
-            <h2>Vencendo em 7 dias</h2>
-            <span class="hint">recebíveis em aberto que vencem nesta semana</span>
-        </div>
-        <section class="section-card s-recb mb-4">
-            <div class="data-table-head">
-                <h3><i class="bi bi-calendar-week me-1"></i> Próximos vencimentos</h3>
-                <div class="d-flex align-items-center gap-3">
-                    <span class="meta">
-                        Total em aberto:
-                        <strong class="ms-1"><?php echo homeFmtMoeda2($recVencendoTotal); ?></strong>
-                        <span class="text-muted">(<?php echo count($recVencendo); ?>)</span>
-                    </span>
-                    <a class="btn btn-outline-secondary btn-sm" href="listar_recebiveis.php?quick_filter=vencendo_7_dias">
-                        Ver todos
-                    </a>
-                </div>
-            </div>
-
-            <?php if (empty($recVencendo)): ?>
-                <div class="empty-state">
-                    <i class="bi bi-check2-circle empty-ico"></i>
-                    <div class="empty-title">Nenhum recebível vencendo nos próximos 7 dias</div>
-                    <div class="empty-msg">Você está em dia com os vencimentos desta semana.</div>
-                </div>
-            <?php else: ?>
-                <div class="table-responsive">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Recebível</th>
-                                <th>Sacado</th>
-                                <th class="col-optional">Cedente</th>
-                                <th>Vencimento</th>
-                                <th class="text-end">Valor em aberto</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($recVencendo as $r): ?>
-                                <?php [$vLabel, $vTone] = homeVencimentoLabel($r['data_vencimento']); ?>
-                                <tr>
-                                    <td>
-                                        <a class="fw-semibold text-decoration-none" href="detalhes_operacao.php?id=<?php echo (int) $r['operacao_id']; ?>">
-                                            #<?php echo (int) $r['id']; ?>
-                                        </a>
-                                        <div class="doc text-muted" style="font-size:.76rem;">Op. <?php echo (int) $r['operacao_id']; ?></div>
-                                    </td>
-                                    <td><?php echo htmlspecialchars($r['sacado_nome'] ?? '—'); ?></td>
-                                    <td class="col-optional"><?php echo htmlspecialchars($r['cedente_nome'] ?? '—'); ?></td>
-                                    <td>
-                                        <?php echo date('d/m/Y', strtotime($r['data_vencimento'])); ?>
-                                        <span class="status-pill <?php echo $vTone === 'danger' ? 's-problema' : 's-parcial'; ?> ms-1">
-                                            <?php echo htmlspecialchars($vLabel); ?>
-                                        </span>
-                                    </td>
-                                    <td class="num text-end"><?php echo homeFmtMoeda2((float) $r['valor_aberto']); ?></td>
-                                </tr>
+        <div class="home-body">
+            <div>
+                <section class="home-grp">
+                    <?php if ($atrasado['qtd']): ?>
+                        <div class="home-grp-h is-danger">
+                            <span class="t"><i class="bi bi-exclamation-octagon me-1"></i> Atrasado — cobrar</span>
+                            <span class="hint">maior valor primeiro</span>
+                            <span class="tot"><?php echo homeMoeda($atrasado['total']); ?></span>
+                        </div>
+                        <div class="home-faixas">
+                            <?php foreach ($atrasado['faixas'] as $faixa => $qtd): ?>
+                                <a class="filter-chip" href="cobranca.php?faixa=<?php echo urlencode($faixa); ?>"><?php echo $faixa; ?> dias · <b><?php echo $qtd; ?></b></a>
                             <?php endforeach; ?>
-                        </tbody>
-                        <tfoot>
-                            <tr>
-                                <td colspan="4" class="text-end">Total em aberto (7 dias)</td>
-                                <td class="num text-end"><?php echo homeFmtMoeda2($recVencendoTotal); ?></td>
-                            </tr>
-                        </tfoot>
-                    </table>
-                </div>
-            <?php endif; ?>
-        </section>
+                        </div>
+                        <?php foreach ($atrasado['devedores'] as $g): ?>
+                            <?php $p = $g['linhas'][0]; $ops = home_operacoes_do_grupo($g); ?>
+                            <div class="home-row">
+                                <div>
+                                    <div class="who"><?php echo htmlspecialchars($p['devedor_nome'] ?? '—'); ?></div>
+                                    <div class="ctx">
+                                        <?php echo homePlural($g['qtd'], 'parcela', 'parcelas'); ?> ·
+                                        <?php echo count($ops) > 1 ? 'ops' : 'op'; ?>
+                                        <?php echo implode(', ', array_map(static fn($op) => '<a href="detalhes_operacao.php?id=' . $op . '">' . $op . '</a>', $ops)); ?>
+                                        · até <?php echo homePlural($g['dias_max'], 'dia', 'dias'); ?> de atraso
+                                    </div>
+                                </div>
+                                <div class="act"><?php echo botao_whatsapp('sacado_id', (int) $g['chave'], $p['telefone_cobranca'], 'Cobrar', (int) $g['chave']); ?></div>
+                                <div class="val loss"><?php echo homeMoeda($g['total_atual']); ?></div>
+                            </div>
+                        <?php endforeach; ?>
+                        <div class="home-grp-foot"><a href="cobranca.php">Abrir a cobrança completa <i class="bi bi-arrow-right"></i></a></div>
+                    <?php else: ?>
+                        <div class="home-grp-h"><span class="t"><i class="bi bi-exclamation-octagon me-1"></i> Atrasado</span></div>
+                        <div class="home-vazio"><i class="bi bi-check2-circle me-1"></i> Nenhuma parcela atrasada.</div>
+                    <?php endif; ?>
+                </section>
 
-        <!-- Acessos rápidos: cadastros, consultas e gestão -->
-        <div class="home-section-title">
-            <h2>Acesso rápido</h2>
-            <span class="hint">cadastros, consultas e gestão</span>
+                <section class="home-grp">
+                    <div class="home-grp-h">
+                        <span class="t"><i class="bi bi-calendar-week me-1"></i> Vence nos próximos <?php echo HOME_DIAS_SEMANA; ?> dias</span>
+                        <span class="tot"><?php echo homeMoeda($semana['total']); ?></span>
+                    </div>
+                    <?php if (!$semana['qtd']): ?>
+                        <div class="home-vazio"><i class="bi bi-check2-circle me-1"></i> Nada vence até <?php echo $fimSemana; ?>.</div>
+                    <?php endif; ?>
+                    <?php foreach ($semana['linhas'] as $r): ?>
+                        <div class="home-row">
+                            <div>
+                                <div class="who"><?php echo htmlspecialchars($r['devedor_nome'] ?? '—'); ?></div>
+                                <div class="ctx">
+                                    <?php echo $r['tipo_operacao'] === 'emprestimo' ? 'empréstimo' : 'antecipação' . ($r['cedente_nome'] ? ' de ' . htmlspecialchars($r['cedente_nome']) : ''); ?>
+                                    · <a href="detalhes_operacao.php?id=<?php echo (int) $r['operacao_id']; ?>">op <?php echo (int) $r['operacao_id']; ?></a>
+                                    · parcela <?php echo (int) $r['numero_parcela']; ?>/<?php echo (int) $r['total_parcelas']; ?>
+                                </div>
+                            </div>
+                            <div class="act">
+                                <span class="status-pill <?php echo $r['data_vencimento'] === $hoje ? 's-parcial' : 's-neutro'; ?>"><?php echo home_dia_relativo($r['data_vencimento'], $hoje); ?></span>
+                            </div>
+                            <div class="val"><?php echo homeMoeda($r['valor_aberto']); ?></div>
+                        </div>
+                    <?php endforeach; ?>
+                </section>
+            </div>
+
+            <nav class="home-side" aria-label="Atalhos">
+                <h2>Ir para</h2>
+                <?php foreach ($atalhos as $a): ?>
+                    <a href="<?php echo $a['url']; ?>">
+                        <i class="bi <?php echo $a['icon']; ?>"></i> <?php echo $a['label']; ?>
+                        <?php if (!empty($a['n'])): ?>
+                            <span class="status-pill <?php echo $a['tom'] === 'danger' ? 's-problema' : 's-neutro'; ?>"><?php echo (int) $a['n']; ?></span>
+                        <?php endif; ?>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
         </div>
-        <section class="quick-grid">
-            <?php foreach ($acessosRapidos as $atalho): ?>
-            <a class="quick-tile" href="<?php echo htmlspecialchars($atalho['url']); ?>">
-                <span class="qt-icon a-<?php echo $atalho['accent']; ?>"><i class="bi <?php echo $atalho['icon']; ?>"></i></span>
-                <span class="qt-label"><?php echo htmlspecialchars($atalho['label']); ?></span>
-            </a>
-            <?php endforeach; ?>
-        </section>
 
     </div>
 </body>
