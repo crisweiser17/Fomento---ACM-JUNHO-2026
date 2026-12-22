@@ -1015,6 +1015,9 @@ require_once 'head.php';
                                             <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Recebido (recuperação da perda)"><i class="bi bi-check-lg"></i></button>
                                             <button type="button" class="btn btn-secondary action-btn" data-estornar-perda="<?php echo (int) $r['id']; ?>" data-confirm="Desfazer a perda? A parcela volta para Em Aberto e para a inadimplência." data-confirm-title="Desfazer perda" title="Desfazer perda"><i class="bi bi-arrow-counterclockwise"></i></button>
                                         <?php elseif ($r['status'] === 'Recebido'): ?>
+                                            <button class="btn btn-outline-primary action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Recebido" data-editar="1"
+                                                    data-valor-original="<?php echo (float) $r['valor_original']; ?>" data-valor-corrigido="<?php echo (float) ($r['valor_recebido'] ?? $r['valor_original']); ?>"
+                                                    data-data-recebimento="<?php echo htmlspecialchars(substr((string) $r['data_recebimento'], 0, 10)); ?>" title="Editar recebimento (data e valor)"><i class="bi bi-pencil"></i></button>
                                             <button class="btn btn-secondary action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Em Aberto" title="Reverter para Em Aberto"><i class="bi bi-arrow-counterclockwise"></i></button>
                                         <?php endif; ?>
                                     </td>
@@ -2072,7 +2075,7 @@ require_once 'head.php';
         const modalRecebimento = new bootstrap.Modal(document.getElementById('modalRecebimento'));
         const btnConfirmar = document.getElementById('btnConfirmarRecebimento');
 
-        function performStatusUpdate(recebivelId, newStatus, valorRecebido = null) {
+        function performStatusUpdate(recebivelId, newStatus, valorRecebido = null, dataRecebimento = null) {
             const row = document.getElementById('recebivel-row-' + recebivelId);
             if (!row) {
                 console.error('Elemento da linha não encontrado:', 'recebivel-row-' + recebivelId);
@@ -2091,6 +2094,9 @@ require_once 'head.php';
 
             const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
             let bodyParams = 'id=' + encodeURIComponent(recebivelId) + '&status=' + encodeURIComponent(newStatus) + '&csrf_token=' + encodeURIComponent(csrf);
+            if (dataRecebimento) {
+                bodyParams += '&data_recebimento=' + encodeURIComponent(dataRecebimento);
+            }
             if (valorRecebido !== null) {
                 bodyParams += '&valor_recebido=' + encodeURIComponent(valorRecebido);
             }
@@ -2142,11 +2148,15 @@ require_once 'head.php';
                     const valorCorrigido = button.dataset.valorCorrigido;
                     
                     if (valorOriginal && valorCorrigido) {
+                        const editar = button.dataset.editar === '1';
+                        document.getElementById('modalRecebimentoLabel').textContent = editar ? 'Editar recebimento' : 'Confirmar recebimento';
+                        document.getElementById('modal_data_recebimento').value = button.dataset.dataRecebimento || document.getElementById('modal_data_recebimento').max;
+                        document.getElementById('modalRecebimento').dataset.face = valorOriginal;
                         document.getElementById('modal_recebivel_id').value = recebivelId;
                         document.getElementById('modal_new_status').value = newStatus;
                         document.getElementById('modal_valor_original').value = 'R$ ' + parseFloat(valorOriginal).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
                         
-                        if (parseFloat(valorCorrigido) > parseFloat(valorOriginal)) {
+                        if (!editar && parseFloat(valorCorrigido) > parseFloat(valorOriginal)) {
                             document.getElementById('div_valor_corrigido').style.display = 'block';
                             document.getElementById('modal_valor_corrigido').value = 'R$ ' + parseFloat(valorCorrigido).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
                         } else {
@@ -2154,7 +2164,7 @@ require_once 'head.php';
                         }
                         
                         document.getElementById('modal_valor_recebido').value = parseFloat(valorCorrigido).toFixed(2);
-                        
+                        mostrarDiferencaRecebimento();
                         modalRecebimento.show();
                         return;
                     }
@@ -2169,14 +2179,19 @@ require_once 'head.php';
                 const recebivelId = document.getElementById('modal_recebivel_id').value;
                 const newStatus = document.getElementById('modal_new_status').value;
                 const valorRecebido = document.getElementById('modal_valor_recebido').value;
+                const dataRecebimento = document.getElementById('modal_data_recebimento').value;
                 
                 if (!valorRecebido || parseFloat(valorRecebido) < 0) {
                     alert('Por favor, informe um valor recebido válido.');
                     return;
                 }
+                if (!dataRecebimento || dataRecebimento > document.getElementById('modal_data_recebimento').max) {
+                    alert('Informe a data do recebimento (até hoje).');
+                    return;
+                }
                 
                 modalRecebimento.hide();
-                performStatusUpdate(recebivelId, newStatus, valorRecebido);
+                performStatusUpdate(recebivelId, newStatus, valorRecebido, dataRecebimento);
             });
         }
 
@@ -2572,7 +2587,7 @@ require_once 'head.php';
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="modalRecebimentoLabel">Confirmar Recebimento</h5>
+                    <h5 class="modal-title" id="modalRecebimentoLabel">Confirmar recebimento</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
@@ -2589,13 +2604,32 @@ require_once 'head.php';
                         <input type="text" class="form-control text-danger fw-bold" id="modal_valor_corrigido" readonly disabled>
                     </div>
                     
-                    <div class="mb-3">
-                        <label class="form-label">Valor Recebido:</label>
-                        <div class="input-group">
-                            <span class="input-group-text">R$</span>
-                            <input type="number" step="0.01" min="0" class="form-control" id="modal_valor_recebido" required>
+                    <div class="row g-2 mb-1">
+                        <div class="col-sm-6">
+                            <label class="form-label" for="modal_valor_recebido">Valor recebido</label>
+                            <div class="input-group">
+                                <span class="input-group-text">R$</span>
+                                <input type="number" step="0.01" min="0" class="form-control" id="modal_valor_recebido" required oninput="mostrarDiferencaRecebimento()">
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="modal_data_recebimento">Data do recebimento</label>
+                            <input type="date" class="form-control" id="modal_data_recebimento" max="<?php echo date('Y-m-d'); ?>" required>
                         </div>
                     </div>
+                    <div class="form-text" id="modal_diferenca" aria-live="polite"></div>
+                    <script>
+                        // Quanto o valor digitado passa (ou fica abaixo) da parcela e o que isso faz no lucro.
+                        function mostrarDiferencaRecebimento() {
+                            const face = parseFloat(document.getElementById('modalRecebimento').dataset.face || 0);
+                            const dif = (parseFloat(document.getElementById('modal_valor_recebido').value) || 0) - face;
+                            const brl = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                            const el = document.getElementById('modal_diferenca');
+                            el.className = 'form-text ' + (dif > 0.004 ? 'text-success' : dif < -0.004 ? 'text-danger' : '');
+                            el.textContent = dif > 0.004 ? brl(dif) + ' a mais que a parcela: entra no lucro da operação.'
+                                : dif < -0.004 ? brl(-dif) + ' a menos que a parcela: sai do lucro (desconto).' : 'Igual ao valor da parcela.';
+                        }
+                    </script>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>

@@ -98,17 +98,26 @@ if (!in_array($new_status, $allowed_statuses)) {
     exit; // Termina o script
 }
 
+// Baixa manual: valor e data escolhidos na tela (data vazia = hoje; não aceita futuro). Serve também para corrigir.
+$data_recebimento = recebiveis_data_recebimento((string) ($_POST['data_recebimento'] ?? ''), (string) $pdo->query('SELECT CURDATE()')->fetchColumn());
+if ($new_status === 'Recebido' && ($data_recebimento === null || ($valor_recebido !== null && $valor_recebido < 0))) {
+    $response['message'] = $data_recebimento === null ? 'Data do recebimento inválida (não pode ser depois de hoje).' : 'Valor recebido não pode ser negativo.';
+    echo json_encode($response);
+    exit;
+}
+
 // Tenta atualizar
 try {
     $pdo->beginTransaction();
 
     // Se o status for "Recebido", também atualiza a data_recebimento para a data atual
     if ($new_status === 'Recebido') {
-        $sql = "UPDATE recebiveis SET status = :status, data_recebimento = CURDATE(), valor_recebido = :valor_recebido,
+        $sql = "UPDATE recebiveis SET status = :status, data_recebimento = :data_recebimento, valor_recebido = :valor_recebido,
                        baixa_por = 'manual', baixa_usuario_id = :usuario, baixa_em = NOW() WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->bindParam(':status', $new_status, PDO::PARAM_STR);
         $stmt->bindParam(':valor_recebido', $valor_recebido, PDO::PARAM_STR);
+        $stmt->bindValue(':data_recebimento', $data_recebimento . ' 00:00:00');
         $stmt->bindValue(':usuario', isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null, isset($_SESSION['user_id']) ? PDO::PARAM_INT : PDO::PARAM_NULL);
         $stmt->bindParam(':id', $recebivel_id, PDO::PARAM_INT);
     } else {

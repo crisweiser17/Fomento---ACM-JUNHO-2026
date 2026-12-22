@@ -182,6 +182,8 @@ function acoesHtml(array $r, float $valorReceber, string $hoje): string
         $itens[] = '<button type="button" class="dropdown-item text-danger" data-perda-recebivel="' . $id . '" data-perda-descricao="' . htmlspecialchars($desc) . '"><i class="bi bi-x-octagon"></i> Marcar como perda</button>';
     }
     if ($st === 'Recebido') {
+        $itens[] = '<button type="button" class="dropdown-item update-status-btn" data-id="' . $id . '" data-status="Recebido" data-editar="1" data-valor-original="' . (float) $r['valor_original']
+            . '" data-valor-corrigido="' . (float) ($r['valor_recebido'] ?? $r['valor_original']) . '" data-data-recebimento="' . htmlspecialchars(substr((string) $r['data_recebimento'], 0, 10)) . '"><i class="bi bi-pencil"></i> Editar recebimento (data e valor)</button>';
         $itens[] = '<button type="button" class="dropdown-item update-status-btn" data-id="' . $id . '" data-status="Em Aberto"><i class="bi bi-arrow-counterclockwise"></i> Desfazer recebimento</button>';
     }
     if ($st === 'Perdido') {
@@ -536,13 +538,20 @@ require_once 'head.php';
                         <label class="form-label-strong text-danger" for="modal_valor_corrigido">Com juros e multa de hoje</label>
                         <input type="text" class="form-control text-danger fw-bold" id="modal_valor_corrigido" readonly disabled>
                     </div>
-                    <div class="mb-1">
-                        <label class="form-label-strong" for="modal_valor_recebido">Valor que entrou</label>
-                        <div class="input-group">
-                            <span class="input-group-text">R$</span>
-                            <input type="number" step="0.01" min="0.01" class="form-control" id="modal_valor_recebido" required>
+                    <div class="row g-2 mb-1">
+                        <div class="col-sm-6">
+                            <label class="form-label-strong" for="modal_valor_recebido">Valor que entrou</label>
+                            <div class="input-group">
+                                <span class="input-group-text">R$</span>
+                                <input type="number" step="0.01" min="0" class="form-control" id="modal_valor_recebido" required>
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label-strong" for="modal_data_recebimento">Data do recebimento</label>
+                            <input type="date" class="form-control" id="modal_data_recebimento" max="<?php echo date('Y-m-d'); ?>" required>
                         </div>
                     </div>
+                    <div class="form-text" id="modal_diferenca" aria-live="polite"></div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
@@ -588,10 +597,11 @@ document.addEventListener('DOMContentLoaded', function () {
         feedback.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
-    function atualizar(id, status, valor) {
+    function atualizar(id, status, valor, data) {
         const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
         let body = 'id=' + encodeURIComponent(id) + '&status=' + encodeURIComponent(status) + '&csrf_token=' + encodeURIComponent(csrf);
         if (valor !== undefined && valor !== null) body += '&valor_recebido=' + encodeURIComponent(valor);
+        if (data) body += '&data_recebimento=' + encodeURIComponent(data);
         return fetch('atualizar_status.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
@@ -612,17 +622,31 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     const NOMES = { 'Recebido': 'recebida', 'Em Aberto': 'de volta em aberto', 'Problema': 'com problema' };
+    // Mostra quanto o valor digitado passa (ou fica abaixo) da parcela e o que isso faz no lucro.
+    function mostrarDiferenca() {
+        const dif = (parseFloat(document.getElementById('modal_valor_recebido').value) || 0) - parseFloat(modalEl.dataset.face || 0);
+        const el = document.getElementById('modal_diferenca');
+        el.className = 'form-text ' + (dif > 0.004 ? 'text-success' : dif < -0.004 ? 'text-danger' : '');
+        el.textContent = dif > 0.004 ? moeda(dif) + ' a mais que a parcela: entra no lucro da operação.'
+            : dif < -0.004 ? moeda(-dif) + ' a menos que a parcela: sai do lucro (desconto).' : 'Igual ao valor da parcela.';
+    }
+    document.getElementById('modal_valor_recebido')?.addEventListener('input', mostrarDiferenca);
     document.addEventListener('click', function (e) {
         const btn = e.target.closest('.update-status-btn');
         if (!btn) return;
         const id = btn.dataset.id, status = btn.dataset.status;
         if (status === 'Recebido' && modal) {
             const original = parseFloat(btn.dataset.valorOriginal), corrigido = parseFloat(btn.dataset.valorCorrigido);
+            const editar = btn.dataset.editar === '1';
+            document.getElementById('modalRecebimentoLabel').textContent = editar ? 'Editar recebimento' : 'Confirmar recebimento';
             document.getElementById('modal_recebivel_id').value = id;
             document.getElementById('modal_valor_original').value = moeda(original);
-            document.getElementById('div_valor_corrigido').style.display = corrigido > original ? 'block' : 'none';
+            document.getElementById('div_valor_corrigido').style.display = !editar && corrigido > original ? 'block' : 'none';
             document.getElementById('modal_valor_corrigido').value = moeda(corrigido);
             document.getElementById('modal_valor_recebido').value = corrigido.toFixed(2);
+            document.getElementById('modal_data_recebimento').value = btn.dataset.dataRecebimento || document.getElementById('modal_data_recebimento').max;
+            modalEl.dataset.face = original;
+            mostrarDiferenca();
             modal.show();
             return;
         }
@@ -637,8 +661,9 @@ document.addEventListener('DOMContentLoaded', function () {
             e.preventDefault();
             const id = document.getElementById('modal_recebivel_id').value;
             const valor = document.getElementById('modal_valor_recebido').value;
+            const data = document.getElementById('modal_data_recebimento').value;
             modal.hide();
-            atualizar(id, 'Recebido', valor)
+            atualizar(id, 'Recebido', valor, data)
                 .then(() => concluir('Parcela #' + id + ' recebida: ' + moeda(valor) + '.'))
                 .catch(err => mostrarErro('Não deu para dar baixa na parcela #' + id + ': ' + err.message));
         });

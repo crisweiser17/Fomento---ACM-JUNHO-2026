@@ -299,3 +299,14 @@ function recebiveis_linha_planilha(array $r, string $hoje): array
         $r['tipo_operacao'] === 'emprestimo' ? '' : (string) ($r['cedente_nome'] ?? ''),
     ];
 }
+
+/** Data do recebimento informada na baixa manual: vazia = hoje; inválida ou no futuro = null (recusar). */
+function recebiveis_data_recebimento(string $data, string $hoje): ?string
+{
+    $data = trim($data);
+    if ($data === '') {
+        return $hoje;
+    }
+    $valida = recebiveis_data_valida($data);
+    return $valida !== '' && $valida <= $hoje ? $valida : null;
+}

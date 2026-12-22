@@ -95,3 +95,11 @@ confere('planilha: parcela paga pelo Pix', ['Recebida', '', '360,00', '360,00', 
     array_slice(recebiveis_linha_planilha($paga, '2026-12-22'), 6, 8));
 confere('planilha: a vencer não tem atraso', ['A vencer', ''], array_slice(recebiveis_linha_planilha(['data_vencimento' => '2027-01-20'] + $base, '2026-12-22'), 6, 2));
 confere('planilha: antecipação mostra o cedente', ['Antecipação', 'ACME LTDA'], (static fn($l) => [$l[5], $l[14]])(recebiveis_linha_planilha(['tipo_operacao' => 'antecipacao', 'cedente_nome' => 'ACME LTDA'] + $base, '2026-12-22')));
+
+// Data do recebimento escolhida na baixa manual: vazia = hoje; futuro ou inválida é recusada.
+confere('data vazia vira hoje', '2026-12-22', recebiveis_data_recebimento('', '2026-12-22'));
+confere('data passada aceita', '2026-12-10', recebiveis_data_recebimento('2026-12-10', '2026-12-22'));
+confere('data de hoje aceita', '2026-12-22', recebiveis_data_recebimento('2026-12-22', '2026-12-22'));
+confere('data no futuro recusada', null, recebiveis_data_recebimento('2026-12-23', '2026-12-22'));
+confere('data inválida recusada', null, recebiveis_data_recebimento('2026-02-30', '2026-12-22'));
+confere('formato errado recusado', null, recebiveis_data_recebimento('10/12/2026', '2026-12-22'));
