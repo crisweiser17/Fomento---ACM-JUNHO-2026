@@ -11,6 +11,8 @@ config_integracoes.php
 storage/certs/*
 !storage/certs/.htaccess
 storage/cron/
+storage/*.json
+storage/*.tmp
 !storage/.htaccess
 !cron/.htaccess
 .playwright-mcp/

@@ -426,7 +426,7 @@ function gerarContrato($pdo, $operacao_id) {
     if ($natureza === 'EMPRESTIMO') {
         $tipoPessoa = strtoupper((string) ($operacao['tipo_pessoa'] ?? ''));
         if (!in_array($tipoPessoa, ['PJ', 'JURIDICA'], true)) {
-            throw new Exception("A ACM ESC não pode realizar operações de mútuo com pessoa física. Apenas pessoas jurídicas (MEI, ME, EPP) são permitidas.");
+            throw new Exception("A LCMX não pode realizar operações de mútuo com pessoa física. Apenas pessoas jurídicas (MEI, ME, EPP) são permitidas.");
         }
         if (!in_array($porte_cliente, ['MEI', 'ME', 'EPP'])) {
             throw new Exception("LC 167/2019 restringe operações da ESC a MEI, Microempresas e Empresas de Pequeno Porte.");

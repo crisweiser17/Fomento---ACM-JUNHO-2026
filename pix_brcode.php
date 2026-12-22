@@ -8,7 +8,7 @@
  *
  * Uso:
  *   require_once 'pix_brcode.php';
- *   $copiaecola = pix_montar_brcode($chave, 360.00, 'RECEBEDOR', 'CIDADE', 'ACMRC123');
+ *   $copiaecola = pix_montar_brcode($chave, 360.00, 'RECEBEDOR', 'CIDADE', 'LCMXC123');
  */
 
 if (!function_exists('pix_tlv')) {

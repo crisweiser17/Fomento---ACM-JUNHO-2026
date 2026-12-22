@@ -7,15 +7,15 @@
  *   2) PUT {base}/cob/{txid} cria/atualiza a cobrança (txid determinístico por recebível)
  *   3) GET {base}/cob/{txid} consulta (ATIVA / CONCLUIDA ...)
  *
- * Conta compartilhada com o DanilinhoCred: o txid daqui começa com ACMRC (lá é XCRED) e o
- * ACM NÃO registra webhook (um por chave; derrubaria o de lá). A baixa vem por polling
+ * Conta compartilhada com o DanilinhoCred: o txid daqui começa com LCMXC (lá é XCRED) e este
+ * sistema NÃO registra webhook (um por chave; derrubaria o de lá). A baixa vem por polling
  * (pix_reconciliar.php no cron + pix_status.php na página de pagamento).
  * Teste: tests/santander_pix_test.php
  */
 require_once __DIR__ . '/integracoes.php';
 require_once __DIR__ . '/pix_brcode.php';
 
-const PIX_TXID_PREFIXO = 'ACMRC';
+const PIX_TXID_PREFIXO = 'LCMXC';
 
 /** Config do Santander no formato usado pela classe. */
 function santander_pix_config(): array
@@ -55,7 +55,35 @@ function santander_pix_configurado(?array $c = null): array
     if ($c['cert_type'] === 'PEM' && $c['key_path'] !== '' && !is_readable($c['key_path'])) {
         return [false, 'Chave privada do certificado não encontrada.'];
     }
+    // Certificado que não abre (senha errada) ou vencido: nem tenta o banco, cai direto no Pix estático.
+    $validade = santander_cert_validade($c);
+    if ($validade === null) {
+        return [false, 'O certificado do Santander não abriu (senha errada ou formato não suportado).'];
+    }
+    if ($validade < time()) {
+        return [false, 'O certificado do Santander venceu em ' . date('d/m/Y', $validade) . '.'];
+    }
     return [true, ''];
+}
+
+/** Timestamp de vencimento do certificado, ou null se não abrir. Cache por processo. */
+function santander_cert_validade(array $c): ?int
+{
+    static $cache = [];
+    $chave = $c['cert_path'] . '|' . md5($c['key_pass']);
+    if (!array_key_exists($chave, $cache)) {
+        $raw = (string) @file_get_contents($c['cert_path']);
+        $pem = null;
+        if ($c['cert_type'] === 'P12') {
+            $bag = [];
+            $pem = @openssl_pkcs12_read($raw, $bag, $c['key_pass']) ? $bag['cert'] : null;
+        } elseif (strpos($raw, 'BEGIN CERTIFICATE') !== false) {
+            $pem = $raw;
+        }
+        $x509 = $pem ? @openssl_x509_parse($pem) : false;
+        $cache[$chave] = $x509 && isset($x509['validTo_time_t']) ? (int) $x509['validTo_time_t'] : null;
+    }
+    return $cache[$chave];
 }
 
 /**
@@ -71,7 +99,7 @@ function santander_pix_txid(int $recebivelId, int $versao = 1): string
         . str_pad((string) $recebivelId, 18, '0', STR_PAD_LEFT);
 }
 
-/** Id do recebível a partir do txid; null se não for um txid do ACM. */
+/** Id do recebível a partir do txid; null se não for um txid deste sistema. */
 function santander_pix_id_do_txid(string $txid): ?int
 {
     if (!preg_match('/^' . PIX_TXID_PREFIXO . '(?:V\d{2}(\d{18})|(\d{21}))$/', $txid, $m)) {
@@ -130,7 +158,7 @@ class SantanderPix
     private function tokenCacheFile(): string
     {
         $pasta = $this->cfg['cert_path'] !== '' ? dirname($this->cfg['cert_path']) : __DIR__ . '/storage/certs';
-        return $pasta . '/token_acm_' . md5($this->cfg['client_id']) . '.json';
+        return $pasta . '/token_lcmx_' . md5($this->cfg['client_id']) . '.json';
     }
 
     private function aplicarTLS($ch): void

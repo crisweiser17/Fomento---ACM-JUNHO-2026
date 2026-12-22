@@ -3,7 +3,7 @@
 // Credenciais reais NUNCA vão para o repositório.
 return [
     // URL pública do sistema, com barra no fim (usada no link de pagamento Pix).
-    'app_url' => 'https://acm.example.com/',
+    'app_url' => 'https://lcmx.example.com/',
 
     // Segredo para assinar o link público do Pix (pix.php?id=..&t=..). Gere com: php -r 'echo bin2hex(random_bytes(32));'
     'pix_link_secret' => '',
@@ -12,6 +12,8 @@ return [
     'zapi_instancia' => '',
     'zapi_token' => '',
     'zapi_client_token' => '',
+    // Número que deve estar conectado na instância (só para conferir na tela). 55 + DDD + número.
+    'zapi_numero_linha' => '',
 
     // Santander Pix (conta LCMX). Certificado = e-CNPJ A1 da LCMX, FORA da pasta pública.
     // Na Cloudways: .../applications/<app>/private_html/santander.pfx (o cache do token fica na mesma pasta).

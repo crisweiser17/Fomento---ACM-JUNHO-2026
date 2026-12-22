@@ -149,7 +149,7 @@ function pix_cobranca_recebivel(PDO $pdo, int $id): array
     }
 
     if (!empty($c['pix_fallback_estatico']) && $cfg['chave'] !== '') {
-        $code = pix_montar_brcode($cfg['chave'], $valor, $cfg['nome'], $cfg['cidade'], 'ACMR' . $id);
+        $code = pix_montar_brcode($cfg['chave'], $valor, $cfg['nome'], $cfg['cidade'], 'LCMX' . $id);
         return array_merge($out, ['ok' => true, 'copia_cola' => $code, 'modo' => 'estatico',
             'aviso' => 'Pagamento sem confirmação automática: a baixa é feita manualmente.']);
     }

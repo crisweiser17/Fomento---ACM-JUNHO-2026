@@ -95,9 +95,16 @@ function renovacao_processar(PDO $pdo, int $operacaoNovaId, array $parcelas): vo
             operacao_principal_id, recebivel_compensado_id, valor_presente_compensacao, valor_original_recebivel,
             valor_compensado, saldo_restante, tipo_compensacao, taxa_antecipacao_aplicada, data_compensacao, observacoes
         ) VALUES (?, ?, ?, ?, ?, 0, 'total', ?, NOW(), ?)");
-    $upd = $pdo->prepare("UPDATE recebiveis SET status = 'Compensado' WHERE id = ? AND status IN ('Em Aberto', 'Problema')");
+    // Conta como recebida no dia da renovação (entra no fechamento do mês e nos relatórios por período),
+    // pelo valor efetivamente abatido.
+    $stmtData = $pdo->prepare("SELECT DATE(data_operacao) FROM operacoes WHERE id = ?");
+    $stmtData->execute([$operacaoNovaId]);
+    $dataRenovacao = $stmtData->fetchColumn() ?: date('Y-m-d');
+    $upd = $pdo->prepare("UPDATE recebiveis SET status = 'Compensado', data_recebimento = ?, valor_recebido = ?,
+                                 forma_recebimento = 'Renovação'
+                           WHERE id = ? AND status IN ('Em Aberto', 'Problema')");
     foreach ($parcelas as $p) {
-        $upd->execute([(int) $p['id']]);
+        $upd->execute([$dataRenovacao, $p['saldo'], (int) $p['id']]);
         if ($upd->rowCount() !== 1) {
             throw new RuntimeException("Parcela #{$p['id']} mudou de situação durante o registro.");
         }
