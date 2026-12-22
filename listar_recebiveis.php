@@ -119,22 +119,24 @@ if ($filtro_data_fim && DateTime::createFromFormat('Y-m-d', $filtro_data_fim)) {
 $quick_filter = isset($_GET['quick_filter']) ? $_GET['quick_filter'] : 'todos';
 
 if ($quick_filter === 'inadimplentes') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND r.data_vencimento < CURDATE()";
+    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento < CURDATE()";
 } elseif ($quick_filter === 'recebidos') {
     $whereClauses[] = "r.status IN ('Recebido', 'Compensado', 'Totalmente Compensado')";
 } elseif ($quick_filter === 'a_receber') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND r.data_vencimento >= CURDATE()";
+    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento >= CURDATE()";
 } elseif ($quick_filter === 'vencendo_7_dias') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND r.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)";
+    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)";
 } elseif ($quick_filter === 'vencendo_hoje') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND r.data_vencimento = CURDATE()";
+    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento = CURDATE()";
 } elseif ($quick_filter === 'problemas') {
     $whereClauses[] = "r.status = 'Problema'";
+} elseif ($quick_filter === 'perdas') {
+    $whereClauses[] = "r.status = 'Perdido'";
 }
 
 // Filtro de Busca - Inclui busca pelo nome do cedente e sacado
 if (!empty($search)) {
-     $whereClauses[] = "(CAST(r.id AS CHAR) LIKE :search_rid OR CAST(r.operacao_id AS CHAR) LIKE :search_oid OR CAST(r.valor_original AS CHAR) LIKE :search_valor OR s.empresa LIKE :search_cedente OR sac.empresa LIKE :search_sacado)";
+     $whereClauses[] = "(CAST(r.id AS CHAR) LIKE :search_rid OR CAST(r.operacao_id AS CHAR) LIKE :search_oid OR CAST(r.valor_original AS CHAR) LIKE :search_valor OR COALESCE(s.empresa, s.nome) LIKE :search_cedente OR COALESCE(sac.empresa, sac.nome) LIKE :search_sacado)";
      $search_param = "%" . $search . "%";
      $search_valor_param = "%" . str_replace(',', '.', $search) . "%";
 
@@ -180,8 +182,8 @@ try {
     $totalsSql = "SELECT
                     COALESCE(SUM(r.valor_original), 0) AS total_original,
                     COALESCE(SUM(CASE WHEN r.status = 'Recebido' THEN r.valor_recebido END), 0) AS total_recebido,
-                    COALESCE(SUM(CASE WHEN r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') THEN r.valor_original ELSE 0 END), 0) AS total_em_aberto,
-                    COALESCE(SUM(CASE WHEN r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') THEN 1 ELSE 0 END), 0) AS qtd_em_aberto
+                    COALESCE(SUM(CASE WHEN r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') THEN r.valor_original ELSE 0 END), 0) AS total_em_aberto,
+                    COALESCE(SUM(CASE WHEN r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') THEN 1 ELSE 0 END), 0) AS qtd_em_aberto
                   FROM recebiveis r
                   LEFT JOIN operacoes o ON r.operacao_id = o.id
                   LEFT JOIN clientes s ON o.cedente_id = s.id
@@ -214,7 +216,7 @@ if ($page > $total_pages) {
 $recebiveis = []; // Inicializa
 try {
     $sql = "SELECT r.*, o.data_operacao, o.tipo_pagamento, o.tipo_operacao, r.tipo_recebivel, COALESCE(s.empresa, s.nome, sac.empresa, sac.nome) AS cedente_nome,
-                   sac.empresa AS sacado_nome,
+                   COALESCE(sac.empresa, sac.nome) AS sacado_nome,
                    COALESCE(SUM(c.valor_compensado), 0) as total_compensado
             FROM recebiveis r
             LEFT JOIN operacoes o ON r.operacao_id = o.id
@@ -282,7 +284,7 @@ try {
     $row = $pdo->query("
         SELECT COUNT(*) AS qtd, COALESCE(SUM(valor_original), 0) AS valor
         FROM recebiveis
-        WHERE status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado')
+        WHERE status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido')
     ")->fetch(PDO::FETCH_ASSOC);
     $kpis['em_aberto_qtd']   = (int) ($row['qtd'] ?? 0);
     $kpis['em_aberto_valor'] = (float) ($row['valor'] ?? 0);
@@ -290,7 +292,7 @@ try {
     $row = $pdo->query("
         SELECT COUNT(*) AS qtd, COALESCE(SUM(valor_original), 0) AS valor
         FROM recebiveis
-        WHERE status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado')
+        WHERE status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido')
         AND data_vencimento < CURDATE()
     ")->fetch(PDO::FETCH_ASSOC);
     $kpis['inadimplentes_qtd']   = (int) ($row['qtd'] ?? 0);
@@ -340,6 +342,11 @@ function formatHtmlStatus($recebivel, $data_recebimento = null) {
             }
             break;
         case 'Problema': $pillClass = 's-problema'; $tooltip = 'Problema no recebimento'; break;
+        case 'Perdido':
+            $pillClass = 's-problema';
+            $tooltip = 'Perda' . (!empty($recebivel['data_perda']) ? ' em ' . formatHtmlDate($recebivel['data_perda']) : '')
+                     . (!empty($recebivel['motivo_perda']) ? ': ' . $recebivel['motivo_perda'] : '');
+            break;
         case 'Compensado':
         case 'Totalmente Compensado': $pillClass = 's-neutro'; $tooltip = 'Valor totalmente compensado em encontro de contas'; break;
         case 'Parcialmente Compensado': $pillClass = 's-neutro'; $tooltip = "Valor parcialmente compensado ({$percentual}%)"; break;
@@ -611,6 +618,7 @@ require_once 'head.php';
             <a href="<?php echo $quickLink('inadimplentes'); ?>" class="filter-chip <?php echo $quick_filter === 'inadimplentes' ? 'active f-danger' : ''; ?>">Inadimplentes</a>
             <a href="<?php echo $quickLink('problemas'); ?>" class="filter-chip <?php echo $quick_filter === 'problemas' ? 'active f-danger' : ''; ?>">Problemas</a>
             <a href="<?php echo $quickLink('recebidos'); ?>" class="filter-chip <?php echo $quick_filter === 'recebidos' ? 'active f-green' : ''; ?>">Recebidos</a>
+            <a href="<?php echo $quickLink('perdas'); ?>" class="filter-chip <?php echo $quick_filter === 'perdas' ? 'active f-danger' : ''; ?>">Perdas</a>
             <button class="filter-chip btn-add ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#filtrosCollapse">
                 <i class="bi bi-funnel"></i> Filtros avançados
             </button>
@@ -773,7 +781,9 @@ require_once 'head.php';
                             $valor_recebido_db = isset($r['valor_recebido']) && is_numeric($r['valor_recebido']) ? (float)$r['valor_recebido'] : null;
                             $is_recebido = $r['status_real'] === 'Recebido';
                             $is_compensado = in_array($r['status_real'], ['Compensado', 'Totalmente Compensado']);
-                            $is_vencido_aberto = $dias_atraso_hoje < 0 && !$is_recebido && !$is_compensado;
+                            $is_perdido = $r['status_real'] === 'Perdido';
+                            $is_vencido_aberto = $dias_atraso_hoje < 0 && !$is_recebido && !$is_compensado && !$is_perdido;
+                            $descricaoPerda = 'Parcela #' . (int) $r['id'] . ' · ' . ($r['sacado_nome'] ?? '') . ' · ' . formatHtmlCurrency($r['valor_original']) . ' · venc. ' . formatHtmlDate($r['data_vencimento']);
                             ?>
                             <tr id="recebivel-row-<?php echo $r['id']; ?>" class="<?php echo $rowClass; ?>">
                                 <td class="text-center">
@@ -806,6 +816,8 @@ require_once 'head.php';
                                         echo '<div class="small text-success nowrap"><i class="bi bi-check-circle"></i> pago em ' . formatHtmlDate($r['data_recebimento']) . '</div>';
                                     } elseif ($is_compensado) {
                                         echo '<div class="small text-muted">—</div>';
+                                    } elseif ($is_perdido) {
+                                        echo '<div class="small text-danger nowrap"><i class="bi bi-x-octagon"></i> perda' . (!empty($r['data_perda']) ? ' em ' . formatHtmlDate($r['data_perda']) : '') . '</div>';
                                     } elseif ($dias_atraso_hoje < 0) {
                                         echo '<div><span class="venc-pill atraso"><i class="bi bi-exclamation-circle"></i> ' . abs($dias_atraso_hoje) . ' dias em atraso</span></div>';
                                     } elseif ($dias_atraso_hoje === 0) {
@@ -852,14 +864,26 @@ require_once 'head.php';
                                     if ($r['status_real'] === 'Em Aberto'): ?>
                                         <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Marcar como Recebido"><i class="bi bi-check-lg"></i></button>
                                         <button class="btn btn-danger action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Problema" title="Marcar com Problema"><i class="bi bi-exclamation-triangle-fill"></i></button>
+                                        <?php if ($is_vencido_aberto): ?>
+                                            <button type="button" class="btn btn-outline-danger action-btn" data-perda-recebivel="<?php echo (int) $r['id']; ?>" data-perda-descricao="<?php echo htmlspecialchars(strip_tags($descricaoPerda)); ?>" title="Marcar como perda"><i class="bi bi-x-octagon"></i></button>
+                                        <?php endif; ?>
                                     <?php elseif ($r['status_real'] === 'Problema'): ?>
                                         <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Marcar como Recebido"><i class="bi bi-check-lg"></i></button>
                                         <button class="btn btn-secondary action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Em Aberto" title="Reverter para Em Aberto"><i class="bi bi-arrow-counterclockwise"></i></button>
+                                        <?php if ($is_vencido_aberto): ?>
+                                            <button type="button" class="btn btn-outline-danger action-btn" data-perda-recebivel="<?php echo (int) $r['id']; ?>" data-perda-descricao="<?php echo htmlspecialchars(strip_tags($descricaoPerda)); ?>" title="Marcar como perda"><i class="bi bi-x-octagon"></i></button>
+                                        <?php endif; ?>
+                                    <?php elseif ($is_perdido): ?>
+                                        <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Recebido (recuperação da perda)"><i class="bi bi-check-lg"></i></button>
+                                        <button type="button" class="btn btn-secondary action-btn" data-estornar-perda="<?php echo (int) $r['id']; ?>" data-confirm="Desfazer a perda? A parcela volta para Em Aberto e para a inadimplência." data-confirm-title="Desfazer perda" title="Desfazer perda"><i class="bi bi-arrow-counterclockwise"></i></button>
                                     <?php elseif ($r['status_real'] === 'Recebido'): ?>
                                         <button class="btn btn-secondary action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Em Aberto" title="Reverter para Em Aberto"><i class="bi bi-arrow-counterclockwise"></i></button>
                                     <?php elseif ($r['status_real'] === 'Parcialmente Compensado'): ?>
                                         <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Marcar como Recebido"><i class="bi bi-check-lg"></i></button>
                                         <button class="btn btn-danger action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Problema" title="Marcar com Problema"><i class="bi bi-exclamation-triangle-fill"></i></button>
+                                        <?php if ($is_vencido_aberto): ?>
+                                            <button type="button" class="btn btn-outline-danger action-btn" data-perda-recebivel="<?php echo (int) $r['id']; ?>" data-perda-descricao="<?php echo htmlspecialchars(strip_tags($descricaoPerda)); ?>" title="Marcar como perda"><i class="bi bi-x-octagon"></i></button>
+                                        <?php endif; ?>
                                     <?php endif; ?>
                                     <a href="detalhes_operacao.php?id=<?php echo htmlspecialchars($r['operacao_id']); ?>" class="btn btn-primary action-btn" title="Visualizar Operação"><i class="bi bi-eye"></i></a>
                                 </td>
@@ -1172,5 +1196,6 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 });
     </script>
+<?php require 'modal_perda.php'; ?>
 </body>
 </html>

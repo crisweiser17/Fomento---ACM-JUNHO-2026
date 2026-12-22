@@ -93,6 +93,15 @@ require_once 'head.php';
                         </div>
                     </div>
                 </div>
+                <div class="col-md">
+                    <div class="card card-metric border-start border-4 border-danger">
+                        <div class="card-body">
+                            <div class="metric-title">Perdas (prejuízo)</div>
+                            <div class="metric-value metric-value-lg text-danger" id="geral-perdas">R$ 0,00</div>
+                            <div class="text-muted small mt-1" id="geral-perdas-detalhe">Capital perdido no período</div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -100,7 +109,7 @@ require_once 'head.php';
         <div class="table-container mb-4">
             <h5 class="section-title"><i class="bi bi-piggy-bank"></i> Caixa Realizado</h5>
             <div class="row">
-                <div class="col-md-3">
+                <div class="col-6 col-md">
                     <div class="card card-metric border-start border-4 border-success">
                         <div class="card-body">
                             <div class="metric-title">Lucro Acumulado</div>
@@ -108,7 +117,7 @@ require_once 'head.php';
                         </div>
                     </div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-6 col-md">
                     <div class="card card-metric border-start border-4 border-danger">
                         <div class="card-body">
                             <div class="metric-title">Despesas Pagas</div>
@@ -116,7 +125,7 @@ require_once 'head.php';
                         </div>
                     </div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-6 col-md">
                     <div class="card card-metric border-start border-4" style="border-color: var(--app-neutral) !important;">
                         <div class="card-body">
                             <div class="metric-title">Distribuído aos Sócios</div>
@@ -124,12 +133,20 @@ require_once 'head.php';
                         </div>
                     </div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-6 col-md">
+                    <div class="card card-metric border-start border-4 border-danger">
+                        <div class="card-body">
+                            <div class="metric-title">Perdas</div>
+                            <div class="metric-value text-danger" id="caixa-perdas">R$ 0,00</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md">
                     <div class="card card-metric border-start border-4 border-success">
                         <div class="card-body">
                             <div class="metric-title">Caixa Disponível</div>
                             <div class="metric-value text-success" id="caixa-disponivel">R$ 0,00</div>
-                            <div class="text-muted small mt-1">Lucro − Despesas − Distribuições</div>
+                            <div class="text-muted small mt-1">Lucro − Despesas − Distribuições − Perdas</div>
                         </div>
                     </div>
                 </div>
@@ -465,6 +482,9 @@ require_once 'head.php';
                         document.getElementById('geral-lucro').textContent = formatCurrency(d.geral.lucro_realizado);
                         document.getElementById('geral-projetado').textContent = formatCurrency(d.geral.lucro_projetado);
                         document.getElementById('geral-inadimplencia').textContent = formatCurrency(d.geral.inadimplencia);
+                        document.getElementById('geral-perdas').textContent = formatCurrency(d.geral.perdas_capital || 0);
+                        document.getElementById('geral-perdas-detalhe').textContent =
+                            'Face ' + formatCurrency(d.geral.perdas || 0) + ' · Recuperado ' + formatCurrency(d.geral.recuperado || 0);
                         renderTrend('geral-capital-trend', d.geral.capital_adiantado, prev.geral.capital_adiantado, isAll);
                         renderTrend('geral-amortizado-trend', d.geral.amortizado, prev.geral.amortizado, isAll);
                         renderTrend('geral-lucro-trend', d.geral.lucro_realizado, prev.geral.lucro_realizado, isAll);
@@ -487,6 +507,7 @@ require_once 'head.php';
                         document.getElementById('caixa-lucro').textContent = formatCurrency(d.caixa.lucro_acumulado);
                         document.getElementById('caixa-despesas').textContent = formatCurrency(d.caixa.despesas_pagas);
                         document.getElementById('caixa-distribuido').textContent = formatCurrency(d.caixa.distribuido);
+                        document.getElementById('caixa-perdas').textContent = formatCurrency(d.caixa.perdas || 0);
                         const elCaixa = document.getElementById('caixa-disponivel');
                         elCaixa.textContent = formatCurrency(d.caixa.caixa_realizado);
                         elCaixa.classList.toggle('text-success', d.caixa.caixa_realizado >= 0);

@@ -102,8 +102,10 @@ try {
         $stmt->bindParam(':valor_recebido', $valor_recebido, PDO::PARAM_STR);
         $stmt->bindParam(':id', $recebivel_id, PDO::PARAM_INT);
     } else {
-        // Se não for "Recebido", limpa a data_recebimento e o valor_recebido
-        $sql = "UPDATE recebiveis SET status = :status, data_recebimento = NULL, valor_recebido = NULL WHERE id = :id";
+        // Se não for "Recebido", limpa a data_recebimento e o valor_recebido.
+        // Voltar para aberto também desfaz uma perda (Recebido mantém data_perda = recuperação).
+        $sql = "UPDATE recebiveis SET status = :status, data_recebimento = NULL, valor_recebido = NULL,
+                       data_perda = NULL, motivo_perda = NULL WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->bindParam(':status', $new_status, PDO::PARAM_STR);
         $stmt->bindParam(':id', $recebivel_id, PDO::PARAM_INT);

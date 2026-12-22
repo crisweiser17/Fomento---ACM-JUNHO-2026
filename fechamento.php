@@ -86,11 +86,20 @@ require_once 'head.php';
             </div>
         </div>
         <div class="col-md-4 col-lg">
+            <div class="card shadow-sm summary-card border-despesas">
+                <div class="card-body">
+                    <h6 class="text-muted mb-1">Perdas</h6>
+                    <h3 class="mb-0 text-danger" id="cardPerdas">R$ 0,00</h3>
+                    <small class="text-muted" id="cardPerdasFace">Capital perdido no mês</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 col-lg">
             <div class="card shadow-sm summary-card border-liquido">
                 <div class="card-body">
                     <h6 class="text-muted mb-1">Lucro Líquido</h6>
                     <h3 class="mb-0 text-success" id="cardLucroLiquido">R$ 0,00</h3>
-                    <small class="text-muted">Bruto − Despesas</small>
+                    <small class="text-muted">Bruto − Despesas − Perdas</small>
                 </div>
             </div>
         </div>
@@ -363,6 +372,8 @@ async function carregarDados() {
             document.getElementById('cardRetornoCapital').textContent = formatCurrency(d.retorno_capital);
             document.getElementById('cardLucroBruto').textContent = formatCurrency(d.lucro_bruto);
             document.getElementById('cardDespesas').textContent = formatCurrency(d.total_despesas);
+            document.getElementById('cardPerdas').textContent = formatCurrency(d.total_perdas || 0);
+            document.getElementById('cardPerdasFace').textContent = 'Face ' + formatCurrency(d.total_perdas_face || 0);
             document.getElementById('cardLucroLiquido').textContent = formatCurrency(d.lucro_liquido);
             document.getElementById('cardDistribuido').textContent = formatCurrency(d.total_distribuido || 0);
             document.getElementById('cardLucroRetido').textContent = formatCurrency(d.lucro_retido || 0);

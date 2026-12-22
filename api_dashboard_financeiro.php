@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db_connection.php';
+require_once 'funcoes_perda.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -65,7 +66,11 @@ try {
             'lucro_realizado' => 0,
             'lucro_projetado' => 0,
             'inadimplencia' => 0,
-            'inadimplencia_capital' => 0
+            'inadimplencia_capital' => 0,
+            'perdas' => 0,
+            'perdas_capital' => 0,
+            'recuperado' => 0,
+            'resultado' => 0
         ],
         'emprestimo' => [
             'capital_adiantado' => 0,
@@ -74,6 +79,10 @@ try {
             'lucro_projetado' => 0,
             'inadimplencia' => 0,
             'inadimplencia_capital' => 0,
+            'perdas' => 0,
+            'perdas_capital' => 0,
+            'recuperado' => 0,
+            'resultado' => 0,
             'top_5_tomadores' => []
         ],
         'antecipacao' => [
@@ -83,6 +92,10 @@ try {
             'lucro_projetado' => 0,
             'inadimplencia' => 0,
             'inadimplencia_capital' => 0,
+            'perdas' => 0,
+            'perdas_capital' => 0,
+            'recuperado' => 0,
+            'resultado' => 0,
             'top_5_cedentes' => [],
             'top_5_sacados' => []
         ],
@@ -204,10 +217,54 @@ try {
         }
     }
 
+    // 1.c. Perdas (parcela marcada como sem chance de receber) e recuperações de perda.
+    // Prejuízo = capital adiantado perdido (valor_liquido_calc); a face inclui juros nunca ganhos.
+    // Recuperação = parcela perdida que acabou paga (status Recebido com data_perda) e já
+    // entra no lucro realizado acima.
+    $perdasFiltro = $rangePeriod === null ? '1=1' : 'DATE(r.data_perda) BETWEEN ? AND ?';
+    $recupFiltro = $rangePeriod === null ? '1=1' : 'DATE(r.data_recebimento) BETWEEN ? AND ?';
+    $periodoParams = $rangePeriod === null ? [] : [$rangePeriod['ini'], $rangePeriod['fim']];
+
+    $stmtPerdas = $pdo->prepare("
+        SELECT o.tipo_operacao,
+               COALESCE(SUM(r.valor_original), 0) AS perdas,
+               COALESCE(SUM(" . SQL_CAPITAL_RECEBIVEL . "), 0) AS perdas_capital
+          FROM recebiveis r
+          JOIN operacoes o ON r.operacao_id = o.id
+         WHERE r.status = 'Perdido' AND $perdasFiltro
+         GROUP BY o.tipo_operacao
+    ");
+    $stmtPerdas->execute($periodoParams);
+    $stmtRecup = $pdo->prepare("
+        SELECT o.tipo_operacao, COALESCE(SUM(COALESCE(r.valor_recebido, r.valor_original)), 0) AS recuperado
+          FROM recebiveis r
+          JOIN operacoes o ON r.operacao_id = o.id
+         WHERE r.status = 'Recebido' AND r.data_perda IS NOT NULL AND $recupFiltro
+         GROUP BY o.tipo_operacao
+    ");
+    $stmtRecup->execute($periodoParams);
+
+    $linhasPerdas = array_merge($stmtPerdas->fetchAll(PDO::FETCH_ASSOC), $stmtRecup->fetchAll(PDO::FETCH_ASSOC));
+    foreach ($linhasPerdas as $row) {
+        $tipo = strtolower($row['tipo_operacao']);
+        if (!isset($dashboardData[$tipo])) {
+            continue;
+        }
+        foreach (['perdas', 'perdas_capital', 'recuperado'] as $campo) {
+            if (isset($row[$campo])) {
+                $dashboardData[$tipo][$campo] += (float) $row[$campo];
+                $dashboardData['geral'][$campo] += (float) $row[$campo];
+            }
+        }
+    }
+    foreach (['geral', 'emprestimo', 'antecipacao'] as $tipo) {
+        $dashboardData[$tipo]['resultado'] = $dashboardData[$tipo]['lucro_realizado'] - $dashboardData[$tipo]['perdas_capital'];
+    }
+
     // 2. Top 5 Tomadores de Empréstimo (Sacado em Empréstimo)
     $sqlTopTomadores = "
         SELECT 
-            s.empresa as nome,
+            COALESCE(s.empresa, s.nome) as nome,
             SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') THEN r.valor_original ELSE 0 END) as valor_em_aberto,
             SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN r.valor_original ELSE 0 END) as valor_vencido
         FROM recebiveis r
@@ -225,7 +282,7 @@ try {
     // 3. Top 5 Cedentes de Antecipação
     $sqlTopCedentesAnt = "
         SELECT 
-            c.empresa as nome,
+            COALESCE(c.empresa, c.nome) as nome,
             SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') THEN r.valor_original ELSE 0 END) as valor_em_aberto,
             SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN r.valor_original ELSE 0 END) as valor_vencido
         FROM recebiveis r
@@ -243,7 +300,7 @@ try {
     // 4. Top 5 Sacados (Antecipação)
     $sqlTopSacados = "
         SELECT 
-            s.empresa as nome,
+            COALESCE(s.empresa, s.nome) as nome,
             SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') THEN r.valor_original ELSE 0 END) as valor_em_aberto,
             SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN r.valor_original ELSE 0 END) as valor_vencido
         FROM recebiveis r
@@ -364,7 +421,7 @@ try {
             DATEDIFF(CURDATE(), r.data_vencimento) as dias_atraso,
             o.tipo_operacao,
             o.id as operacao_id,
-            COALESCE(s.empresa, c.empresa, 'Não informado') as pagador_nome
+            COALESCE(s.empresa, s.nome, c.empresa, c.nome, 'Não informado') as pagador_nome
         FROM recebiveis r
         JOIN operacoes o ON r.operacao_id = o.id
         LEFT JOIN clientes s ON r.sacado_id = s.id
@@ -383,11 +440,16 @@ try {
     $stmtDistribTotal = $pdo->query("SELECT COALESCE(SUM(valor), 0) FROM distribuicao_lucros");
     $totalDistribLifetime = (float) $stmtDistribTotal->fetchColumn();
 
+    // Capital perdido sai do caixa (desde sempre, como despesas e distribuições).
+    $totalPerdasLifetime = (float) $pdo->query("SELECT COALESCE(SUM(" . SQL_CAPITAL_RECEBIVEL . "), 0)
+        FROM recebiveis r JOIN operacoes o ON r.operacao_id = o.id WHERE r.status = 'Perdido'")->fetchColumn();
+
     $dashboardData['caixa'] = [
         'lucro_acumulado' => $dashboardData['geral']['lucro_realizado'],
         'despesas_pagas' => $totalDespesasLifetime,
         'distribuido' => $totalDistribLifetime,
-        'caixa_realizado' => $dashboardData['geral']['lucro_realizado'] - $totalDespesasLifetime - $totalDistribLifetime
+        'perdas' => $totalPerdasLifetime,
+        'caixa_realizado' => $dashboardData['geral']['lucro_realizado'] - $totalDespesasLifetime - $totalDistribLifetime - $totalPerdasLifetime
     ];
 
     // 7. Aging de Inadimplência - Escada padrão (1-30 / 31-60 / 61-90 / 90+)

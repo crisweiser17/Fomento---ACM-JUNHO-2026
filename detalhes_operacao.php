@@ -9,6 +9,7 @@
 require_once 'db_connection.php'; // Conexão $pdo
 require_once 'funcoes_compensacao.php'; // Funções de compensação
 require_once 'funcoes_calculo_central.php'; // Funções de cálculo centralizadas
+require_once 'funcoes_perda.php';
 
 // --- Constantes e Funções de Formatação e IOF ---
 define('IOF_ADICIONAL_RATE', 0.0038);
@@ -61,6 +62,10 @@ if (!function_exists('formatHtmlStatus')) {
             case 'Problema':
                 $pillClass = 's-problema';
                 $tooltip = 'Problema no recebimento';
+                break;
+            case 'Perdido':
+                $pillClass = 's-problema';
+                $tooltip = 'Marcada como perda (prejuízo)';
                 break;
         }
 
@@ -474,9 +479,10 @@ require_once 'head.php';
             // Determinar status agregado da operação para a toolbar
             $statusAgg = 'Em Aberto';
             if (!empty($recebiveis_para_exibir)) {
-                $temProblema = false; $temAberto = false; $temParcial = false; $todosRecebidos = true;
+                $temProblema = false; $temAberto = false; $temParcial = false; $todosRecebidos = true; $temPerda = false;
                 foreach ($recebiveis_para_exibir as $rEval) {
                     $st = $rEval['status'] ?? '';
+                    if ($st === 'Perdido') $temPerda = true;
                     if ($st === 'Problema') $temProblema = true;
                     if ($st === 'Em Aberto') { $temAberto = true; $todosRecebidos = false; }
                     if ($st === 'Parcialmente Compensado') { $temParcial = true; $todosRecebidos = false; }
@@ -485,13 +491,19 @@ require_once 'head.php';
                 if ($temProblema) $statusAgg = 'Com Problema';
                 elseif ($temAberto) $statusAgg = 'Em Aberto';
                 elseif ($temParcial) $statusAgg = 'Parcialmente Compensada';
+                elseif ($temPerda) $statusAgg = 'Com Perda';
                 elseif ($todosRecebidos) $statusAgg = 'Concluída';
             }
+            // Parcelas que ainda podem virar perda (botão "Marcar perda" da operação)
+            $qtdAbertasPerda = count(array_filter($recebiveis_para_exibir ?? [], static function ($rEval) {
+                return in_array($rEval['status'] ?? '', PERDA_STATUS_ABERTOS, true);
+            }));
             $statusPillMap = [
                 'Em Aberto' => ['s-aberto', 'Em aberto', 'clock-fill'],
                 'Concluída' => ['s-concluida', 'Concluída', 'check-circle-fill'],
                 'Parcialmente Compensada' => ['s-parcial', 'Parcial', 'pie-chart-fill'],
                 'Com Problema' => ['s-problema', 'Com problema', 'exclamation-triangle-fill'],
+                'Com Perda' => ['s-problema', 'Com perda', 'x-octagon-fill'],
             ];
             $sp = $statusPillMap[$statusAgg] ?? ['s-aberto', $statusAgg, 'circle-fill'];
             $cedenteNomeTopo = $operacao['cedente_nome'] ?? ($operacao['cedente_empresa'] ?? '');
@@ -523,6 +535,12 @@ require_once 'head.php';
                     <?php if (!$isEmprestimo): ?>
                         <button id="notificarSacadosBtn" class="btn btn-success btn-sm" data-operacao-id="<?php echo htmlspecialchars($operacao['id']); ?>">
                             <i class="bi bi-envelope-fill"></i> Notificar Sacados
+                        </button>
+                    <?php endif; ?>
+                    <?php if ($qtdAbertasPerda > 0): ?>
+                        <button type="button" class="btn btn-outline-danger btn-sm" data-perda-operacao="<?php echo (int) $operacao['id']; ?>"
+                                data-perda-descricao="Operação #<?php echo (int) $operacao['id']; ?><?php echo $cedenteNomeTopo ? ' · ' . htmlspecialchars($cedenteNomeTopo) : ''; ?>: <?php echo $qtdAbertasPerda; ?> parcela(s) em aberto viram perda.">
+                            <i class="bi bi-x-octagon"></i> Marcar perda
                         </button>
                     <?php endif; ?>
                     <button id="editarOperacaoBtn" class="btn btn-warning">
@@ -846,7 +864,8 @@ require_once 'head.php';
                                     $valor_recebido_db = isset($r['valor_recebido']) && is_numeric($r['valor_recebido']) ? (float)$r['valor_recebido'] : null;
                                     $is_recebido = $r['status'] === 'Recebido';
                                     $is_compensado = in_array($r['status'], ['Compensado', 'Totalmente Compensado']);
-                                    $is_vencido_aberto = $dias_atraso_hoje < 0 && !$is_recebido && !$is_compensado;
+                                    $is_perdido = $r['status'] === 'Perdido';
+                                    $is_vencido_aberto = $dias_atraso_hoje < 0 && !$is_recebido && !$is_compensado && !$is_perdido;
                                     // Lucro realizado: se recebido com valor diferente, ajusta o lucro pela diferença
                                     $lucro_exibicao = $lucro_atual_recebivel;
                                     if ($is_recebido && $valor_recebido_db !== null) {
@@ -938,12 +957,24 @@ require_once 'head.php';
                                         if ($r['status'] === 'Em Aberto'): ?>
                                             <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Marcar como Recebido"><i class="bi bi-check-lg"></i></button>
                                             <button class="btn btn-danger action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Problema" title="Marcar com Problema"><i class="bi bi-exclamation-triangle-fill"></i></button>
+                                            <?php if ($is_vencido_aberto): ?>
+                                                <button type="button" class="btn btn-outline-danger action-btn" data-perda-recebivel="<?php echo (int) $r['id']; ?>" data-perda-descricao="Parcela #<?php echo (int) $r['id']; ?> · venc. <?php echo date('d/m/Y', strtotime($r['data_vencimento'])); ?>" title="Marcar como perda"><i class="bi bi-x-octagon"></i></button>
+                                            <?php endif; ?>
                                         <?php elseif ($r['status'] === 'Parcialmente Compensado'): ?>
                                             <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Marcar como Recebido"><i class="bi bi-check-lg"></i></button>
                                             <button class="btn btn-danger action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Problema" title="Marcar com Problema"><i class="bi bi-exclamation-triangle-fill"></i></button>
+                                            <?php if ($is_vencido_aberto): ?>
+                                                <button type="button" class="btn btn-outline-danger action-btn" data-perda-recebivel="<?php echo (int) $r['id']; ?>" data-perda-descricao="Parcela #<?php echo (int) $r['id']; ?> · venc. <?php echo date('d/m/Y', strtotime($r['data_vencimento'])); ?>" title="Marcar como perda"><i class="bi bi-x-octagon"></i></button>
+                                            <?php endif; ?>
                                         <?php elseif ($r['status'] === 'Problema'): ?>
                                             <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Marcar como Recebido"><i class="bi bi-check-lg"></i></button>
                                             <button class="btn btn-secondary action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Em Aberto" title="Reverter para Em Aberto"><i class="bi bi-arrow-counterclockwise"></i></button>
+                                            <?php if ($is_vencido_aberto): ?>
+                                                <button type="button" class="btn btn-outline-danger action-btn" data-perda-recebivel="<?php echo (int) $r['id']; ?>" data-perda-descricao="Parcela #<?php echo (int) $r['id']; ?> · venc. <?php echo date('d/m/Y', strtotime($r['data_vencimento'])); ?>" title="Marcar como perda"><i class="bi bi-x-octagon"></i></button>
+                                            <?php endif; ?>
+                                        <?php elseif ($is_perdido): ?>
+                                            <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Recebido (recuperação da perda)"><i class="bi bi-check-lg"></i></button>
+                                            <button type="button" class="btn btn-secondary action-btn" data-estornar-perda="<?php echo (int) $r['id']; ?>" data-confirm="Desfazer a perda? A parcela volta para Em Aberto e para a inadimplência." data-confirm-title="Desfazer perda" title="Desfazer perda"><i class="bi bi-arrow-counterclockwise"></i></button>
                                         <?php elseif ($r['status'] === 'Recebido'): ?>
                                             <button class="btn btn-secondary action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Em Aberto" title="Reverter para Em Aberto"><i class="bi bi-arrow-counterclockwise"></i></button>
                                         <?php endif; ?>
@@ -3054,5 +3085,6 @@ require_once 'head.php';
         }
     });
     </script>
+<?php require 'modal_perda.php'; ?>
 </body>
 </html>

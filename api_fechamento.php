@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db_connection.php';
+require_once 'funcoes_perda.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -59,8 +60,20 @@ try {
     $stmtDespesas->execute([$mes, $ano]);
     $total_despesas = (float) ($stmtDespesas->fetchColumn() ?: 0);
 
+    // 2.1. Perdas no mês: capital adiantado de parcelas marcadas como perdidas (data_perda no mês)
+    $stmtPerdas = $pdo->prepare("
+        SELECT COALESCE(SUM(" . SQL_CAPITAL_RECEBIVEL . "), 0) AS capital, COALESCE(SUM(r.valor_original), 0) AS face
+          FROM recebiveis r
+          JOIN operacoes o ON r.operacao_id = o.id
+         WHERE r.status = 'Perdido' AND MONTH(r.data_perda) = ? AND YEAR(r.data_perda) = ?
+    ");
+    $stmtPerdas->execute([$mes, $ano]);
+    $perdas = $stmtPerdas->fetch(PDO::FETCH_ASSOC);
+    $total_perdas = (float) $perdas['capital'];
+    $total_perdas_face = (float) $perdas['face'];
+
     // 3. Lucro Líquido (antes da distribuição)
-    $lucro_liquido = $lucro_bruto - $total_despesas;
+    $lucro_liquido = $lucro_bruto - $total_despesas - $total_perdas;
 
     // 3.1. Total Distribuído no mês
     $sqlDistribuido = "
@@ -85,7 +98,7 @@ try {
             r.data_vencimento,
             r.valor_original,
             DATEDIFF(CURDATE(), r.data_vencimento) as dias_atraso,
-            COALESCE(s.empresa, c.empresa, 'Não informado') as pagador_nome
+            COALESCE(s.empresa, s.nome, c.empresa, c.nome, 'Não informado') as pagador_nome
         FROM recebiveis r
         JOIN operacoes o ON r.operacao_id = o.id
         LEFT JOIN clientes s ON r.sacado_id = s.id
@@ -106,6 +119,8 @@ try {
             'retorno_capital' => $retorno_capital,
             'lucro_bruto' => $lucro_bruto,
             'total_despesas' => $total_despesas,
+            'total_perdas' => $total_perdas,
+            'total_perdas_face' => $total_perdas_face,
             'lucro_liquido' => $lucro_liquido,
             'total_distribuido' => $total_distribuido,
             'lucro_retido' => $lucro_retido,
