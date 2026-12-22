@@ -718,9 +718,10 @@ require_once 'head.php';
                             <?php if ($t['n_ops'] === 0): ?>
                                 Ainda não operou.
                             <?php else: ?>
-                                recebeu <?php echo moedaBR($t['recebido']); ?> de <?php echo moedaBR($t['emprestado']); ?> emprestado
+                                recebeu <?php echo moedaBR($t['recebido']); ?> <?php echo $t['resultado'] >= 0 ? '(capital + lucro)' : '(capital ainda voltando)'; ?>
+                                <br>menos <?php echo moedaBR($t['emprestado']); ?> que emprestou
                                 <?php if ($t['falta_receber'] > 0): ?>
-                                    <br>se receber o que falta: <?php echo moedaBR($t['resultado_previsto']); ?>
+                                    <br>se receber os <?php echo moedaBR($t['falta_receber']); ?> que faltam, fecha com <?php echo ($t['resultado_previsto'] >= 0 ? 'lucro de ' : 'prejuízo de ') . moedaBR(abs($t['resultado_previsto'])); ?>
                                 <?php endif; ?>
                             <?php endif; ?>
                         </div>
@@ -735,6 +736,7 @@ require_once 'head.php';
                         <div class="view-kpi">
                             <div class="k-label">Recebido</div>
                             <div class="k-value"><?php echo moedaCompact($t['recebido']); ?></div>
+                            <div class="k-sub">capital + lucro</div>
                         </div>
                         <div class="view-kpi <?php echo $t['atrasado'] > 0 ? 'k-bad' : ''; ?>">
                             <div class="k-label">Falta receber</div>
