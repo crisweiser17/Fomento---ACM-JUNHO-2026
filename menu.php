@@ -8,7 +8,8 @@ if (file_exists($menuConfigFilePath)) {
     $menuAppConfig = json_decode(file_get_contents($menuConfigFilePath), true) ?: [];
 }
 $menuAppName = $menuAppConfig['app_name'] ?? 'FACTOR';
-$menuAppVersion = $menuAppConfig['app_version'] ?? '5.3 — 25 de junho de 2026';
+require_once __DIR__ . '/versao.php';
+$menuAppVersion = APP_VERSION;
 
 // Detecta qual página está sendo exibida
 $currentPage = basename($_SERVER['PHP_SELF']);

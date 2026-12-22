@@ -1,5 +1,7 @@
 <?php
 require_once 'auth_check.php'; // Proteção de acesso
+require_once __DIR__ . '/versao.php';
+require_once __DIR__ . '/cobranca_automatica.php';
 
 $configFilePath = __DIR__ . '/config.json';
 $message = '';
@@ -11,7 +13,7 @@ function readConfig($filePath) {
         // Criar arquivo padrão se não existir
         $defaultConfig = [
             "app_name" => "FACTOR",
-            "app_version" => "5.3 — 25 de junho de 2026",
+            "app_version" => APP_VERSION,
             "timezone" => DEFAULT_TIMEZONE,
             "default_taxa_mensal" => 5.00,
             "taxa_juros_atraso" => 1.00,
@@ -34,7 +36,6 @@ function readConfig($filePath) {
 
     // Garantir que os campos de email existam mesmo em configs antigas
     if (!isset($config['app_name'])) $config['app_name'] = 'FACTOR';
-    if (!isset($config['app_version'])) $config['app_version'] = '5.3 — 25 de junho de 2026';
     if (!isset($config['timezone'])) $config['timezone'] = DEFAULT_TIMEZONE;
     if (!isset($config['resend_api_key'])) $config['resend_api_key'] = '';
     if (!isset($config['taxa_juros_atraso'])) $config['taxa_juros_atraso'] = 1.00;
@@ -70,7 +71,7 @@ function readConfig($filePath) {
 // Lidar com o envio do formulário de configurações gerais
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'save_config') {
     $newAppName = $_POST['app_name'] ?? 'FACTOR';
-    $newAppVersion = '5.3 — 25 de junho de 2026';
+    $newAppVersion = APP_VERSION;
     $newTimezone = resolveTimezone($_POST['timezone'] ?? null); // valida contra a lista do Brasil
     $newDefaultTaxaMensal = isset($_POST['default_taxa_mensal']) ? (float)$_POST['default_taxa_mensal'] : null;
     $newTaxaJurosAtraso = isset($_POST['taxa_juros_atraso']) ? (float)$_POST['taxa_juros_atraso'] : null;
@@ -103,7 +104,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $newEmpresaEmail = $_POST['empresa_email'] ?? '';
     $newEmpresaWhatsapp = $_POST['empresa_whatsapp'] ?? '';
 
-    if ($newDefaultTaxaMensal !== null && $newIofAdicionalRate !== null && $newIofDiariaRate !== null &&
+    // Avisos de cobrança: horário de início e dias de atraso
+    $newHoraInicio = cobranca_hora_valida((string) ($_POST['cobranca_hora_inicio'] ?? ''));
+    $newFrequencia = ($_POST['cobranca_frequencia'] ?? '') === 'escalonada' ? 'escalonada' : 'diaria';
+    $newDiasAtraso = implode(', ', cobranca_dias_lista((string) ($_POST['cobranca_dias_atraso'] ?? '')));
+    $erroCobranca = $newHoraInicio === null
+        ? 'Horário de início dos avisos inválido: use um horário antes das ' . COBRANCA_HORA_FIM . '.'
+        : ($newFrequencia === 'escalonada' && $newDiasAtraso === '' ? 'Informe pelo menos um dia de atraso para cobrar (ex.: 1, 3, 5).' : '');
+
+    if ($erroCobranca !== '') {
+        $message = $erroCobranca;
+        $messageType = "danger";
+    } elseif ($newDefaultTaxaMensal !== null && $newIofAdicionalRate !== null && $newIofDiariaRate !== null &&
         $newTaxaJurosAtraso !== null && $newTaxaMultaAtraso !== null &&
         $newDefaultTaxaMensal >= 0 && $newIofAdicionalRate >= 0 && $newIofDiariaRate >= 0 &&
         $newTaxaJurosAtraso >= 0 && $newTaxaMultaAtraso >= 0) {
@@ -139,7 +151,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             "empresa_email" => $newEmpresaEmail,
             "empresa_whatsapp" => $newEmpresaWhatsapp,
             "avisos_whatsapp" => isset($_POST['avisos_whatsapp']),
-            "cobranca_automatica" => isset($_POST['cobranca_automatica'])
+            "renovacao_abatimento" => ($_POST['renovacao_abatimento'] ?? '') === 'presente' ? 'presente' : 'cheio',
+            "cobranca_automatica" => isset($_POST['cobranca_automatica']),
+            "cobranca_hora_inicio" => $newHoraInicio,
+            "cobranca_frequencia" => $newFrequencia,
+            "cobranca_dias_atraso" => $newDiasAtraso === '' ? COBRANCA_DIAS_PADRAO : $newDiasAtraso
         ];
 
         if (file_put_contents($configFilePath, json_encode($config, JSON_PRETTY_PRINT))) {
@@ -361,7 +377,7 @@ require_once 'head.php';
                         </div>
                         <div class="col-md-6">
                             <label for="app_version" class="form-label">Versão</label>
-                            <input type="text" class="form-control" id="app_version" name="app_version" value="<?php echo htmlspecialchars($currentConfig['app_version'] ?? '5.3 — 25 de junho de 2026'); ?>" readonly>
+                            <input type="text" class="form-control" id="app_version" name="app_version" value="<?php echo htmlspecialchars(APP_VERSION); ?>" readonly>
                         </div>
                     </div>
 
@@ -414,7 +430,7 @@ require_once 'head.php';
                                 <input class="form-check-input" type="checkbox" role="switch" id="avisos_whatsapp" name="avisos_whatsapp" value="1" <?php echo $avisosLigados ? 'checked' : ''; ?>>
                                 <label class="form-check-label fw-semibold" for="avisos_whatsapp">Enviar avisos automáticos pelo WhatsApp</label>
                             </div>
-                            <div class="help-line">Chave geral. Ligada, o sistema avisa no dia do vencimento (entre 6h e 20h) com o link Pix da parcela.
+                            <div class="help-line">Chave geral. Ligada, o sistema avisa no dia do vencimento com o link Pix da parcela.
                                 <strong>Só ligue depois de desligar o sistema antigo</strong>, senão o cliente recebe a mensagem duas vezes.
                                 A baixa automática dos Pix pagos funciona sempre, com esta chave ligada ou não. Número usado: <a href="config_whatsapp.php">Linha do WhatsApp</a>.</div>
                             <div class="mt-2 small <?php echo $avisosLigados ? 'text-success' : 'text-muted'; ?>">
@@ -422,20 +438,83 @@ require_once 'head.php';
                                 Agora: <?php echo $avisosLigados ? 'ligado, avisos saindo pelo WhatsApp.' : 'desligado, nenhuma mensagem automática sai.'; ?> Mudou a chave? Clique em <strong>Salvar Configurações</strong> para valer.
                             </div>
                         </div>
+                        <div class="col-12 ps-md-5" id="linhaHoraInicio" <?php echo $avisosLigados ? '' : 'hidden'; ?>>
+                            <label for="cobranca_hora_inicio" class="form-label">Começar a enviar às</label>
+                            <div class="input-group" style="max-width: 16rem">
+                                <input type="time" class="form-control" id="cobranca_hora_inicio" name="cobranca_hora_inicio" max="19:59" required
+                                       value="<?php echo htmlspecialchars(cobranca_hora_valida((string) ($currentConfig['cobranca_hora_inicio'] ?? '')) ?? COBRANCA_HORA_INICIO); ?>">
+                                <span class="input-group-text">até <?php echo COBRANCA_HORA_FIM; ?></span>
+                            </div>
+                            <div class="help-line">Vale para o aviso do dia do vencimento e para a cobrança das vencidas. Nenhuma mensagem sai antes desse horário nem depois das <?php echo COBRANCA_HORA_FIM; ?>.</div>
+                        </div>
                         <div class="col-12 ps-md-5" id="linhaCobrarVencidas" <?php echo $avisosLigados ? '' : 'hidden'; ?>>
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" role="switch" id="cobranca_automatica" name="cobranca_automatica" value="1" <?php echo !empty($currentConfig['cobranca_automatica']) ? 'checked' : ''; ?>>
                                 <label class="form-check-label" for="cobranca_automatica">Cobrar também as parcelas vencidas</label>
                             </div>
-                            <div class="help-line">Uma mensagem por dia para cada cliente com empréstimo em atraso, com o link Pix de cada parcela. Parcelas marcadas como perda nunca são cobradas.</div>
+                            <div class="help-line">Uma mensagem para cada cliente com empréstimo em atraso, com o link Pix de cada parcela. Parcelas marcadas como perda nunca são cobradas.</div>
+                            <?php $escalonada = ($currentConfig['cobranca_frequencia'] ?? 'diaria') === 'escalonada'; ?>
+                            <div class="mt-3" id="blocoFrequencia" <?php echo !empty($currentConfig['cobranca_automatica']) ? '' : 'hidden'; ?>>
+                                <div class="form-label mb-1">Com que frequência cobrar</div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="cobranca_frequencia" id="freq_diaria" value="diaria" <?php echo $escalonada ? '' : 'checked'; ?>>
+                                    <label class="form-check-label" for="freq_diaria">Todo dia, até pagar</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="cobranca_frequencia" id="freq_escalonada" value="escalonada" <?php echo $escalonada ? 'checked' : ''; ?>>
+                                    <label class="form-check-label" for="freq_escalonada">Só em alguns dias de atraso</label>
+                                </div>
+                                <div class="mt-2 ps-4" id="linhaDiasAtraso" <?php echo $escalonada ? '' : 'hidden'; ?>>
+                                    <label for="cobranca_dias_atraso" class="form-label">Cobrar com quantos dias de atraso</label>
+                                    <input type="text" class="form-control" id="cobranca_dias_atraso" name="cobranca_dias_atraso" inputmode="numeric" style="max-width: 20rem"
+                                           placeholder="<?php echo COBRANCA_DIAS_PADRAO; ?>" value="<?php echo htmlspecialchars($currentConfig['cobranca_dias_atraso'] ?? COBRANCA_DIAS_PADRAO); ?>">
+                                    <div class="help-line">Dias separados por vírgula. Com <?php echo COBRANCA_DIAS_PADRAO; ?>, o cliente recebe no 1º, 3º, 5º… dia de atraso. Depois do último dia a cobrança automática para e segue manual.
+                                        Se o envio falhar num desses dias, sai no próximo horário permitido.</div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <script>
                         // "Cobrar vencidas" só vale com a chave geral ligada.
                         document.getElementById('avisos_whatsapp').addEventListener('change', function () {
                             document.getElementById('linhaCobrarVencidas').hidden = !this.checked;
+                            document.getElementById('linhaHoraInicio').hidden = !this.checked;
+                        });
+                        document.getElementById('cobranca_automatica').addEventListener('change', function () {
+                            document.getElementById('blocoFrequencia').hidden = !this.checked;
+                        });
+                        document.querySelectorAll('input[name=cobranca_frequencia]').forEach(function (r) {
+                            r.addEventListener('change', function () {
+                                document.getElementById('linhaDiasAtraso').hidden = !document.getElementById('freq_escalonada').checked;
+                            });
                         });
                     </script>
+
+                    <?php $renovPresente = ($currentConfig['renovacao_abatimento'] ?? 'cheio') === 'presente'; ?>
+                    <div class="pb-3 mb-3 border-bottom">
+                        <div class="form-label fw-semibold mb-1">Renovação com abatimento: quanto abater das parcelas que ainda vão vencer</div>
+                        <div class="help-line mb-2">Quando o cliente pega um empréstimo novo antes de terminar o anterior, as parcelas em aberto são quitadas com o dinheiro do novo.
+                            Parcela já vencida entra sempre com a multa e os juros de atraso acima.</div>
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label class="border rounded p-3 d-block h-100 <?php echo !$renovPresente ? 'border-primary' : ''; ?>" style="cursor:pointer">
+                                    <input class="form-check-input me-1" type="radio" name="renovacao_abatimento" value="cheio" <?php echo !$renovPresente ? 'checked' : ''; ?>>
+                                    <strong>Valor cheio da parcela</strong>
+                                    <div class="help-line mt-1">Abate o valor inteiro de cada parcela. Ex.: faltam 2 parcelas de R$ 360 → abate R$ 720.
+                                        O empréstimo antigo fecha com o lucro contratado.</div>
+                                </label>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="border rounded p-3 d-block h-100 <?php echo $renovPresente ? 'border-primary' : ''; ?>" style="cursor:pointer">
+                                    <input class="form-check-input me-1" type="radio" name="renovacao_abatimento" value="presente" <?php echo $renovPresente ? 'checked' : ''; ?>>
+                                    <strong>Valor presente</strong>
+                                    <div class="help-line mt-1">Tira os juros dos meses que o cliente não vai usar, pela taxa do contrato antigo.
+                                        Ex.: 2 parcelas de R$ 360 (vencendo hoje e daqui a 30 dias, contrato de 116%) → abate R$ 641,92.
+                                        Desconto de quitação antecipada (CDC, art. 52 §2º); o empréstimo antigo fecha com lucro menor.</div>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
 
                     <div class="row g-3">
                         <div class="col-md-6">
