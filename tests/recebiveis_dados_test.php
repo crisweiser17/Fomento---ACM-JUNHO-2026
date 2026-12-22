@@ -80,3 +80,17 @@ confere('baixa manual sem usuário (apagado)', 'baixa manual', recebiveis_baixa_
 confere('renovação mostra o usuário', 'renovação por danilo@x.com', recebiveis_baixa_texto('renovacao', 'danilo@x.com'));
 confere('veio da migração', 'baixa no Danilinho Cred', recebiveis_baixa_texto('migracao', null));
 confere('baixa antiga sem registro', '', recebiveis_baixa_texto(null, null));
+
+// Linha da planilha (exportar_csv.php): datas dd/mm/aaaa e dinheiro com vírgula, como o Excel em português lê.
+$base = ['data_vencimento' => '2026-12-20', 'sacado_nome' => 'LILIANE LIMA', 'telefone' => '(11) 97108-8843', 'operacao_id' => 966,
+    'numero_parcela' => 2, 'total_parcelas' => 6, 'tipo_operacao' => 'emprestimo', 'status' => 'Em Aberto', 'valor_original' => '360.00',
+    'valor_atual' => 367.44, 'data_recebimento' => null, 'valor_recebido' => null, 'forma_recebimento' => null,
+    'baixa_por' => null, 'baixa_usuario' => null, 'cedente_nome' => null];
+confere('planilha: parcela atrasada', ['20/12/2026', 'LILIANE LIMA', '(11) 97108-8843', 966, '2/6', 'Empréstimo', 'Atrasada', 2, '360,00', '367,44', '', '', '', '', ''],
+    recebiveis_linha_planilha($base, '2026-12-22'));
+$paga = ['status' => 'Recebido', 'data_vencimento' => '2027-01-20', 'valor_atual' => 360.0, 'data_recebimento' => '2026-12-22 00:00:00',
+    'valor_recebido' => '360.00', 'forma_recebimento' => 'Pix', 'baixa_por' => 'pix'] + $base;
+confere('planilha: parcela paga pelo Pix', ['Recebida', '', '360,00', '360,00', '22/12/2026', '360,00', 'Pix', 'Pix automático'],
+    array_slice(recebiveis_linha_planilha($paga, '2026-12-22'), 6, 8));
+confere('planilha: a vencer não tem atraso', ['A vencer', ''], array_slice(recebiveis_linha_planilha(['data_vencimento' => '2027-01-20'] + $base, '2026-12-22'), 6, 2));
+confere('planilha: antecipação mostra o cedente', ['Antecipação', 'ACME LTDA'], (static fn($l) => [$l[5], $l[14]])(recebiveis_linha_planilha(['tipo_operacao' => 'antecipacao', 'cedente_nome' => 'ACME LTDA'] + $base, '2026-12-22')));

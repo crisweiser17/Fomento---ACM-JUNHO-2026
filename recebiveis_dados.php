@@ -260,3 +260,40 @@ function recebiveis_baixa_texto(?string $baixaPor, ?string $usuario): string
         default => '',
     };
 }
+
+const RECEBIVEIS_PLANILHA_COLUNAS = ['Vencimento', 'Cliente', 'Telefone', 'Operação', 'Parcela', 'Tipo', 'Situação', 'Dias de atraso',
+    'Valor da parcela', 'Valor atualizado hoje', 'Recebido em', 'Valor recebido', 'Forma', 'Baixa', 'Cedente'];
+
+/** Uma linha da planilha. $r: linha do banco + valor_atual (com juros, se atrasada). Dinheiro com vírgula (Excel pt-BR). */
+function recebiveis_linha_planilha(array $r, string $hoje): array
+{
+    $moeda = static fn($v): string => $v === null || $v === '' ? '' : number_format((float) $v, 2, ',', '');
+    $data = static fn(?string $v): string => $v ? date('d/m/Y', strtotime(substr($v, 0, 10))) : '';
+    $aberta = !in_array($r['status'], ['Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido'], true);
+    $atrasada = $aberta && $r['data_vencimento'] < $hoje;
+    $situacao = match (true) {
+        $r['status'] === 'Recebido' => 'Recebida',
+        $r['status'] === 'Perdido' => 'Perdida',
+        in_array($r['status'], ['Compensado', 'Totalmente Compensado'], true) => 'Compensada',
+        $r['status'] === 'Problema' => 'Com problema',
+        $atrasada => 'Atrasada',
+        default => 'A vencer',
+    };
+    return [
+        $data($r['data_vencimento']),
+        (string) ($r['sacado_nome'] ?? ''),
+        (string) ($r['telefone'] ?? ''),
+        (int) $r['operacao_id'],
+        $r['numero_parcela'] . '/' . $r['total_parcelas'],
+        $r['tipo_operacao'] === 'emprestimo' ? 'Empréstimo' : 'Antecipação',
+        $situacao,
+        $atrasada ? -recebiveis_dias($r['data_vencimento'], $hoje) : '',
+        $moeda($r['valor_original']),
+        $aberta ? $moeda($r['valor_atual']) : $moeda($r['valor_original']),
+        $data($r['data_recebimento']),
+        $moeda($r['valor_recebido']),
+        (string) ($r['forma_recebimento'] ?? ''),
+        recebiveis_baixa_texto($r['baixa_por'] ?? null, $r['baixa_usuario'] ?? null),
+        $r['tipo_operacao'] === 'emprestimo' ? '' : (string) ($r['cedente_nome'] ?? ''),
+    ];
+}

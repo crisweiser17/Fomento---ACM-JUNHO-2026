@@ -1,22 +1,27 @@
 <?php
-// exportar_csv.php — a lista da tela Recebíveis, com os mesmos filtros (aba, prazo, tipo, busca, período)
+// exportar_csv.php — a lista da tela Recebíveis, com os mesmos filtros (aba, prazo, tipo, cliente, busca, período)
 require_once 'auth_check.php';
 require_once 'db_connection.php';
+require_once 'funcoes_calculo_central.php';
+require_once 'cobranca_dados.php'; // SQL_NUMERO_PARCELA / SQL_TOTAL_PARCELAS
 require_once 'recebiveis_dados.php';
 
 $f = recebiveis_filtros($_GET);
 [$whereSql, $params] = recebiveis_where($f);
+$hoje = date('Y-m-d');
 
 try {
-    $sql = "SELECT r.*, o.data_operacao, o.taxa_mensal, o.tipo_pagamento, o.total_liquido_pago_calc as op_total_liquido,
-                   COALESCE(s.empresa, s.nome) AS cedente_nome, COALESCE(sac.empresa, sac.nome) AS sacado_nome
+    $stmt = $pdo->prepare("SELECT r.*, o.tipo_operacao, u.email AS baixa_usuario,
+                   COALESCE(s.empresa, s.nome) AS cedente_nome, COALESCE(sac.empresa, sac.nome) AS sacado_nome,
+                   COALESCE(NULLIF(sac.whatsapp, ''), sac.telefone) AS telefone,
+                   " . SQL_NUMERO_PARCELA . " AS numero_parcela, " . SQL_TOTAL_PARCELAS . " AS total_parcelas
             FROM recebiveis r
             LEFT JOIN operacoes o ON r.operacao_id = o.id
             LEFT JOIN clientes s ON o.cedente_id = s.id
             LEFT JOIN clientes sac ON r.sacado_id = sac.id
+            LEFT JOIN usuarios u ON u.id = r.baixa_usuario_id
             $whereSql
-            ORDER BY r.data_vencimento ASC, r.id ASC";
-    $stmt = $pdo->prepare($sql);
+            ORDER BY r.data_vencimento ASC, r.id ASC");
     $stmt->execute($params);
     $recebiveis = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (PDOException $e) {
@@ -25,61 +30,16 @@ try {
     die("Erro ao buscar recebíveis para a planilha. Tente de novo.");
 }
 
-// Define os cabeçalhos para forçar o download do arquivo .csv
-$filename = "lista_recebiveis_" . date('Ymd') . ".csv";
 header('Content-Type: text/csv; charset=utf-8');
-header('Content-Disposition: attachment; filename="' . $filename . '"');
-
-// Abre o stream de saída do PHP
+header('Content-Disposition: attachment; filename="recebiveis_' . date('Ymd') . '.csv"');
 $output = fopen('php://output', 'w');
-
-// Adiciona o BOM (Byte Order Mark) para UTF-8 (ajuda o Excel a abrir corretamente)
-fprintf($output, "\xEF\xBB\xBF");
-
-// Define e escreve o cabeçalho do CSV
-$header = [
-    'ID Recebivel',
-    'ID Operacao',
-    'Cedente',
-    'Sacado',
-    'Data Operacao',
-    'Tipo Pagamento',
-    'Data Vencimento',
-    'Status',
-    'Valor Original (R$)',
-    'Valor Presente Calc (R$)',
-    'IOF Calc (R$)',
-    'Valor Liquido Calc (R$)',
-    'Taxa Mensal (%)',
-];
-fputcsv($output, $header, ';', '"', ''); // Usando ponto e vírgula como delimitador (comum no Brasil/Excel)
-
-// Função para formatar número para CSV (ponto decimal, sem R$)
-function formatCsvNumber($value) {
-    return number_format($value ?? 0, 2, '.', ''); // Ponto decimal, sem separador de milhar
-}
-
-// Escreve os dados de cada recebível
+fprintf($output, "\xEF\xBB\xBF"); // BOM: o Excel abre os acentos certo
+// Ponto e vírgula e dinheiro com vírgula: é o que o Excel em português separa sozinho.
+fputcsv($output, RECEBIVEIS_PLANILHA_COLUNAS, ';', '"', '');
 foreach ($recebiveis as $r) {
-    $rowData = [
-        $r['id'],
-        $r['operacao_id'],
-        $r['cedente_nome'] ?? 'N/A',
-        $r['sacado_nome'] ?? 'N/A',
-        $r['data_operacao'] ? (new DateTime($r['data_operacao']))->format('d/m/Y') : '', // Formata data da operação
-        $r['tipo_pagamento'] ?? 'N/A',
-        $r['data_vencimento'] ? (new DateTime($r['data_vencimento']))->format('d/m/Y') : '', // Formata data de vencimento
-        $r['status'],
-        formatCsvNumber($r['valor_original']),
-        formatCsvNumber($r['valor_presente_calc']),
-        formatCsvNumber($r['iof_calc']),
-        formatCsvNumber($r['valor_liquido_calc']),
-        formatCsvNumber(($r['taxa_mensal'] ?? 0) * 100), // Taxa em percentual
-    ];
-    fputcsv($output, $rowData, ';', '"', ''); // Usando ponto e vírgula
+    $atrasada = $r['data_vencimento'] < $hoje;
+    $r['valor_atual'] = $atrasada ? calcularValorCorrigido((float) $r['valor_original'], $r['data_vencimento'])['valor_corrigido'] : $r['valor_original'];
+    fputcsv($output, recebiveis_linha_planilha($r, $hoje), ';', '"', '');
 }
-
-// fclose($output); // Não é necessário para php://output
-
-exit; // Termina o script após gerar o CSV
-?>
+fclose($output);
+exit;

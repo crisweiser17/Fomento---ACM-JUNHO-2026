@@ -319,11 +319,6 @@ require_once 'head.php';
                 <div class="text-muted small mt-1">Todas as parcelas: o que falta entrar, o que já entrou e o que virou perda.</div>
             </div>
             <div class="d-flex gap-2 flex-wrap">
-                <?php if (in_array($f['aba'], ['receber', 'todos'], true)): ?>
-                <a href="exportar_ics.php?<?php echo htmlspecialchars($exportQuery); ?>" class="btn btn-outline-secondary btn-sm" title="Lembretes dos vencimentos em aberto para o calendário">
-                    <i class="bi bi-calendar-plus"></i> Agenda (.ics)
-                </a>
-                <?php endif; ?>
                 <a href="exportar_csv.php?<?php echo htmlspecialchars($exportQuery); ?>" class="btn btn-outline-secondary btn-sm" title="Esta lista em planilha">
                     <i class="bi bi-file-earmark-spreadsheet"></i> Planilha (.csv)
                 </a>
