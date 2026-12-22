@@ -9,6 +9,10 @@
  * e parcela têm o mesmo número nos dois sistemas). Tudo numa transação; qualquer erro desfaz.
  * Teste das regras: tests/importar_danilinho_test.php
  */
+if (PHP_SAPI !== 'cli') { // o .htaccess não vale em todo servidor (nginx); pela web não existe
+    http_response_code(404);
+    exit;
+}
 
 const DANILINHO_PLACEHOLDER = '(cliente apagado)';
 
