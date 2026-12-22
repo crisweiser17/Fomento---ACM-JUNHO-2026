@@ -47,12 +47,14 @@ $menuItems = [
             'form_operacao.php',
             'listar_operacoes.php',
             'detalhes_operacao.php',
-            'listar_recebiveis.php'
+            'listar_recebiveis.php',
+            'cobranca.php'
         ],
         'items' => [
             'simulacao.php' => '<i class="bi bi-calculator"></i> Nova Simulação',
             'listar_operacoes.php' => '<i class="bi bi-list-ul"></i> Gerenciar Operações',
-            'listar_recebiveis.php' => '<i class="bi bi-list-check"></i> Gerenciar Recebíveis'
+            'listar_recebiveis.php' => '<i class="bi bi-list-check"></i> Gerenciar Recebíveis',
+            'cobranca.php' => '<i class="bi bi-bell"></i> Cobrança (inadimplentes)'
         ]
     ],
     // Estrutura para o dropdown de Clientes (Novo Cliente e Listar Clientes)

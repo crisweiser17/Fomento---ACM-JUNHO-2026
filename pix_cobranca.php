@@ -6,6 +6,7 @@
  */
 require_once __DIR__ . '/santander_pix.php';
 require_once __DIR__ . '/funcoes_calculo_central.php';
+require_once __DIR__ . '/cobranca_dados.php';
 
 // Status em que ainda faz sentido cobrar. Perdido entra: pagar depois = recuperação.
 const PIX_STATUS_COBRAVEIS = ['Em Aberto', 'Problema', 'Parcialmente Compensado', 'Perdido'];
@@ -54,8 +55,8 @@ function pix_buscar_recebivel(PDO $pdo, int $id): ?array
         SELECT r.*, o.tipo_operacao,
                COALESCE(s.empresa, s.nome) AS devedor_nome, s.documento_principal AS devedor_doc,
                s.whatsapp AS devedor_whatsapp, s.telefone AS devedor_telefone,
-               (SELECT COUNT(*) FROM recebiveis r2 WHERE r2.operacao_id = r.operacao_id) AS total_parcelas,
-               (SELECT COUNT(*) FROM recebiveis r3 WHERE r3.operacao_id = r.operacao_id AND r3.data_vencimento <= r.data_vencimento AND r3.id <= r.id) AS numero_parcela
+               " . SQL_TOTAL_PARCELAS . " AS total_parcelas,
+               " . SQL_NUMERO_PARCELA . " AS numero_parcela
           FROM recebiveis r
           JOIN operacoes o ON o.id = r.operacao_id
           LEFT JOIN clientes s ON s.id = r.sacado_id
