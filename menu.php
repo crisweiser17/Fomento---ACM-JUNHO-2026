@@ -126,13 +126,8 @@ $menuItems = [
                 $dropdownSubItems = $item['items'];
 
                 // Verifica se alguma das páginas filhas ou a página principal do dropdown está ativa
-                $isDropdownActive = false;
-                foreach ($dropdownPages as $page) {
-                    if ($currentPage == $page) {
-                        $isDropdownActive = true;
-                        break;
-                    }
-                }
+                // in_array, não foreach ($dropdownPages as $page): o $page do loop apagava a paginação das telas.
+                $isDropdownActive = in_array($currentPage, $dropdownPages, true);
                 // Adicional: Se o $keyOrUrl for uma página e estiver ativa, ativa o dropdown (caso exista um link principal)
                 if (!$isDropdownActive && !is_numeric($keyOrUrl) && $currentPage == $keyOrUrl) {
                     $isDropdownActive = true;
