@@ -246,17 +246,19 @@ function recebiveis_lancar_ajuste_lucro(PDO $pdo, int $id): float
 }
 
 /**
- * Como a parcela foi baixada, para mostrar ao lado do "pago em".
- * baixa_por: 'manual' (tela, com usuário), 'pix' (baixa automática), 'renovacao' (abatimento, com usuário), 'migracao'.
+ * Como a parcela foi baixada, para mostrar ao lado do "pago em". $r: linha com baixa_por,
+ * baixa_usuario (e-mail do usuário deste sistema, via JOIN) e baixa_usuario_nome (usuário do sistema antigo).
+ * baixa_por: 'manual', 'pix' (Santander, automática), 'renovacao' (abatimento), 'migracao' (antiga, sem registro).
  */
-function recebiveis_baixa_texto(?string $baixaPor, ?string $usuario): string
+function recebiveis_baixa_texto(array $r): string
 {
-    $quem = $usuario !== null && $usuario !== '' ? " por $usuario" : '';
-    return match ($baixaPor) {
-        'pix' => 'Pix automático',
+    $usuario = ($r['baixa_usuario'] ?? '') ?: ($r['baixa_usuario_nome'] ?? '');
+    $quem = $usuario !== '' ? " por $usuario" : '';
+    return match ($r['baixa_por'] ?? null) {
+        'pix' => 'baixa automática Santander',
         'manual' => 'baixa manual' . $quem,
-        'renovacao' => 'renovação' . $quem,
-        'migracao' => 'baixa no Danilinho Cred',
+        'renovacao' => 'baixa na renovação' . $quem,
+        'migracao' => 'baixa no sistema antigo, sem registro de quem fez',
         default => '',
     };
 }
@@ -293,7 +295,7 @@ function recebiveis_linha_planilha(array $r, string $hoje): array
         $data($r['data_recebimento']),
         $moeda($r['valor_recebido']),
         (string) ($r['forma_recebimento'] ?? ''),
-        recebiveis_baixa_texto($r['baixa_por'] ?? null, $r['baixa_usuario'] ?? null),
+        recebiveis_baixa_texto($r),
         $r['tipo_operacao'] === 'emprestimo' ? '' : (string) ($r['cedente_nome'] ?? ''),
     ];
 }

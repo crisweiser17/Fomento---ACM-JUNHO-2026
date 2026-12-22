@@ -110,7 +110,7 @@ function linkOrdem(array $f, string $col, string $rotulo): string
 function prazoHtml(array $r, string $hoje): string
 {
     $st = $r['status_real'];
-    $baixa = recebiveis_baixa_texto($r['baixa_por'] ?? null, $r['baixa_usuario'] ?? null);
+    $baixa = recebiveis_baixa_texto($r);
     $baixa = $baixa !== '' ? '<span class="rel quem">' . htmlspecialchars($baixa) . '</span>' : '';
     if ($st === 'Recebido') return '<span class="rel ok"><i class="bi bi-check-circle"></i> pago ' . diaMes($r['data_recebimento']) . '</span>' . $baixa;
     if ($st === 'Perdido') return '<span class="rel bad"><i class="bi bi-x-octagon"></i> perda' . ($r['data_perda'] ? ' ' . diaMes($r['data_perda']) : '') . '</span>';

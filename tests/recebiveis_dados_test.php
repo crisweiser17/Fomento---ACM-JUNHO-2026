@@ -74,12 +74,13 @@ confere('filtro de cliente olha cedente e devedor', true, str_contains($wc, 'o.c
 confere('filtro de cliente passa o id nos dois', [':cliente_ced' => 131, ':cliente_sac' => 131], $pc);
 
 // Quem deu a baixa (colunas baixa_por / baixa_usuario_id, e-mail do usuário vem do JOIN).
-confere('baixa automática do Pix', 'Pix automático', recebiveis_baixa_texto('pix', null));
-confere('baixa manual mostra o usuário', 'baixa manual por admin@admin.com', recebiveis_baixa_texto('manual', 'admin@admin.com'));
-confere('baixa manual sem usuário (apagado)', 'baixa manual', recebiveis_baixa_texto('manual', null));
-confere('renovação mostra o usuário', 'renovação por danilo@x.com', recebiveis_baixa_texto('renovacao', 'danilo@x.com'));
-confere('veio da migração', 'baixa no Danilinho Cred', recebiveis_baixa_texto('migracao', null));
-confere('baixa antiga sem registro', '', recebiveis_baixa_texto(null, null));
+confere('baixa automática do Pix', 'baixa automática Santander', recebiveis_baixa_texto(['baixa_por' => 'pix']));
+confere('baixa manual mostra o usuário', 'baixa manual por admin@admin.com', recebiveis_baixa_texto(['baixa_por' => 'manual', 'baixa_usuario' => 'admin@admin.com']));
+confere('baixa manual do sistema antigo mostra o nome', 'baixa manual por Danilo Baio', recebiveis_baixa_texto(['baixa_por' => 'manual', 'baixa_usuario' => null, 'baixa_usuario_nome' => 'Danilo Baio']));
+confere('baixa manual sem usuário (apagado)', 'baixa manual', recebiveis_baixa_texto(['baixa_por' => 'manual']));
+confere('renovação mostra o usuário', 'baixa na renovação por danilo@x.com', recebiveis_baixa_texto(['baixa_por' => 'renovacao', 'baixa_usuario' => 'danilo@x.com']));
+confere('veio da migração sem registro', 'baixa no sistema antigo, sem registro de quem fez', recebiveis_baixa_texto(['baixa_por' => 'migracao']));
+confere('baixa antiga sem registro', '', recebiveis_baixa_texto([]));
 
 // Linha da planilha (exportar_csv.php): datas dd/mm/aaaa e dinheiro com vírgula, como o Excel em português lê.
 $base = ['data_vencimento' => '2026-12-20', 'sacado_nome' => 'LILIANE LIMA', 'telefone' => '(11) 97108-8843', 'operacao_id' => 966,
@@ -90,7 +91,7 @@ confere('planilha: parcela atrasada', ['20/12/2026', 'LILIANE LIMA', '(11) 97108
     recebiveis_linha_planilha($base, '2026-12-22'));
 $paga = ['status' => 'Recebido', 'data_vencimento' => '2027-01-20', 'valor_atual' => 360.0, 'data_recebimento' => '2026-12-22 00:00:00',
     'valor_recebido' => '360.00', 'forma_recebimento' => 'Pix', 'baixa_por' => 'pix'] + $base;
-confere('planilha: parcela paga pelo Pix', ['Recebida', '', '360,00', '360,00', '22/12/2026', '360,00', 'Pix', 'Pix automático'],
+confere('planilha: parcela paga pelo Pix', ['Recebida', '', '360,00', '360,00', '22/12/2026', '360,00', 'Pix', 'baixa automática Santander'],
     array_slice(recebiveis_linha_planilha($paga, '2026-12-22'), 6, 8));
 confere('planilha: a vencer não tem atraso', ['A vencer', ''], array_slice(recebiveis_linha_planilha(['data_vencimento' => '2027-01-20'] + $base, '2026-12-22'), 6, 2));
 confere('planilha: antecipação mostra o cedente', ['Antecipação', 'ACME LTDA'], (static fn($l) => [$l[5], $l[14]])(recebiveis_linha_planilha(['tipo_operacao' => 'antecipacao', 'cedente_nome' => 'ACME LTDA'] + $base, '2026-12-22')));

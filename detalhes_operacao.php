@@ -918,7 +918,7 @@ require_once 'head.php';
                                     <td class="text-center">
                                         <div class="text-nowrap"><?php echo formatHtmlDate($r['data_vencimento']); ?></div>
                                         <?php
-                                        $baixaTexto = recebiveis_baixa_texto($r['baixa_por'] ?? null, $r['baixa_usuario'] ?? null);
+                                        $baixaTexto = recebiveis_baixa_texto($r);
                                         $baixaHtml = $baixaTexto !== '' ? '<div class="small text-muted">' . htmlspecialchars($baixaTexto) . '</div>' : '';
                                         if ($is_recebido && !empty($r['data_recebimento'])) {
                                             echo '<div class="small text-success text-nowrap"><i class="bi bi-check-circle"></i> pago em ' . formatHtmlDate($r['data_recebimento']) . '</div>' . $baixaHtml;

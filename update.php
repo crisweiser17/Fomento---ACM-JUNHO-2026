@@ -232,6 +232,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
         'baixa_por' => 'VARCHAR(20) DEFAULT NULL',
         'baixa_usuario_id' => 'INT DEFAULT NULL',
         'baixa_em' => 'DATETIME DEFAULT NULL',
+        'baixa_usuario_nome' => 'VARCHAR(100) DEFAULT NULL', // quem baixou no sistema antigo (não existe em usuarios)
     ];
     foreach ($recebiveis_columns as $column => $definition) {
         $queries[] = "ALTER TABLE recebiveis ADD COLUMN $column $definition";

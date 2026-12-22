@@ -4,6 +4,10 @@
  *
  *   php scripts/importar_danilinho.php <pasta_csv>               simula: importa, confere e desfaz
  *   php scripts/importar_danilinho.php <pasta_csv> --confirmar   grava de verdade
+ *   php scripts/importar_danilinho.php <pasta_csv> --so-baixas [--confirmar]   só grava quem deu cada baixa (dados já importados)
+ *
+ * Quem deu cada baixa vem de <pasta_csv>/baixas.tsv, gerado do backup por scripts/danilinho_baixas.sh.
+ * Sem esse arquivo as pagas ficam como "baixa no sistema antigo, sem registro de quem fez".
  *
  * Exige clientes/operacoes/recebiveis vazios: os IDs do Danilinho são mantidos (cliente, empréstimo
  * e parcela têm o mesmo número nos dois sistemas). Tudo numa transação; qualquer erro desfaz.
@@ -181,6 +185,46 @@ function dan_inserir_parcelas(PDO $pdo, int $operacaoId, int $clienteId, array $
     }
 }
 
+/** [baixa_por, nome] de uma linha do baixas.tsv. usuario_pgto 0 = o próprio Danilinho, pelo Pix do Santander. */
+function dan_baixa(array $b): array
+{
+    $usuario = trim((string) $b['usuario_pgto']);
+    if ($usuario === '0' || (in_array($usuario, ['', 'NULL'], true) && $b['tem_e2e'] === '1')) {
+        return ['pix', null];
+    }
+    if (in_array($usuario, ['', 'NULL'], true)) {
+        return ['migracao', null];
+    }
+    $nome = in_array(trim((string) $b['nome']), ['', 'NULL'], true) ? "usuário #$usuario do sistema antigo" : trim($b['nome']);
+    return [str_starts_with((string) $b['forma'], 'Abatimento') ? 'renovacao' : 'manual', $nome];
+}
+
+/** Grava quem deu a baixa nas parcelas pagas que vieram do Danilinho. Devolve a contagem por tipo. */
+function dan_aplicar_baixas(PDO $pdo, string $arquivo): array
+{
+    $h = fopen($arquivo, 'r');
+    if ($h === false) {
+        throw new RuntimeException("não abriu $arquivo");
+    }
+    $cab = fgetcsv($h, null, "\t", '"', '');
+    $st = $pdo->prepare("UPDATE recebiveis SET baixa_por = ?, baixa_usuario_nome = ?
+                          WHERE id = ? AND status = 'Recebido' AND baixa_por = 'migracao'");
+    $n = [];
+    while (($l = fgetcsv($h, null, "\t", '"', '')) !== false) {
+        if ($l === [null]) {
+            continue;
+        }
+        $b = array_combine($cab, $l);
+        [$por, $nome] = dan_baixa($b);
+        $st->execute([$por, $nome, (int) $b['id']]);
+        if ($st->rowCount() > 0) {
+            $n[$por] = ($n[$por] ?? 0) + 1;
+        }
+    }
+    fclose($h);
+    return $n;
+}
+
 function dan_notas_emprestimo(array $e): string
 {
     // Cliente fica nas notas também: empréstimo sem parcela não tem outro vínculo com o tomador.
@@ -311,6 +355,8 @@ function dan_obtido(PDO $pdo): array
 if (PHP_SAPI === 'cli' && realpath($argv[0] ?? '') === __FILE__) {
     $pasta = rtrim($argv[1] ?? '', '/');
     $confirmar = in_array('--confirmar', $argv, true);
+    $soBaixas = in_array('--so-baixas', $argv, true);
+    $arquivoBaixas = "$pasta/baixas.tsv";
     if ($pasta === '' || !is_file("$pasta/clientes.csv")) {
         fwrite(STDERR, "uso: php scripts/importar_danilinho.php <pasta_csv> [--confirmar]\n");
         exit(1);
@@ -321,7 +367,19 @@ if (PHP_SAPI === 'cli' && realpath($argv[0] ?? '') === __FILE__) {
 
     $pdo->beginTransaction();
     try {
+        if ($soBaixas) {
+            if (!is_file($arquivoBaixas)) {
+                throw new RuntimeException("falta $arquivoBaixas (gere com scripts/danilinho_baixas.sh)");
+            }
+            echo 'Baixas: ' . json_encode(dan_aplicar_baixas($pdo, $arquivoBaixas), JSON_UNESCAPED_UNICODE) . "\n";
+            $confirmar ? $pdo->commit() : $pdo->rollBack();
+            echo $confirmar ? "Gravado.\n" : "Simulação ok — nada gravado. Rode de novo com --confirmar.\n";
+            exit(0);
+        }
         $esperado = dan_importar($pdo, $pasta);
+        if (is_file($arquivoBaixas)) {
+            echo 'Baixas: ' . json_encode(dan_aplicar_baixas($pdo, $arquivoBaixas), JSON_UNESCAPED_UNICODE) . "\n";
+        }
         $obtido = dan_obtido($pdo);
         $ok = true;
         foreach ($esperado as $item => $valor) {
