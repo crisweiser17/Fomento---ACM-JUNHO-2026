@@ -105,3 +105,26 @@ $pagou = clientes_montar([['id' => 40, 'nome' => 'PAGADOR LTDA', 'tipo_pessoa' =
 confere('devedor que pagou tudo', [['Devedor de títulos'], 'quitado', 'Nada em aberto', 'títulos pagos'],
     [$pagou['papeis'], $pagou['situacao'], $pagou['situacao_rotulo'], $pagou['situacao_detalhe']]);
 confere('aba atrasados inclui cedente', [12, 5, 6, 4], $ids(clientes_ordenar(clientes_filtrar($todos, ['aba' => 'atrasado']), 'situacao')));
+
+// Ficha do cliente: operações como operacoes_buscar() devolve + recebido/perdido de cada uma.
+$opsFicha = [
+    ['id' => 10, 'data' => '2026-01-10', 'pago' => 1000.0, 'nominal' => 2160.0, 'lucro' => 1160.0, 'falta_receber' => 0.0, 'atrasado' => 0.0],
+    ['id' => 20, 'data' => '2026-09-01', 'pago' => 1500.0, 'nominal' => 3360.0, 'lucro' => 1860.0, 'falta_receber' => 2240.0, 'atrasado' => 560.0],
+    ['id' => 30, 'data' => '2026-03-01', 'pago' => 500.0, 'nominal' => 1080.0, 'lucro' => 580.0, 'falta_receber' => 0.0, 'atrasado' => 0.0],
+];
+$porOpFicha = [
+    10 => ['recebido' => '2160.00', 'perdido' => '0.00'],
+    20 => ['recebido' => '1120.00', 'perdido' => '0.00'],
+    30 => ['recebido' => '360.00', 'perdido' => '720.00'],
+];
+$ficha = clientes_ficha_montar($opsFicha, $porOpFicha);
+confere('ficha: emprestado soma o pago ao cliente', 3000.0, $ficha['totais']['emprestado']);
+confere('ficha: recebido soma as parcelas recebidas', 3640.0, $ficha['totais']['recebido']);
+confere('ficha: falta receber e atrasado', [2240.0, 560.0], [$ficha['totais']['falta_receber'], $ficha['totais']['atrasado']]);
+confere('ficha: perdido', 720.0, $ficha['totais']['perdido']);
+confere('ficha: resultado de hoje = recebido - emprestado', 640.0, $ficha['totais']['resultado']);
+confere('ficha: resultado se receber o que falta', 2880.0, $ficha['totais']['resultado_previsto']);
+confere('ficha: última operação', '2026-09-01', $ficha['totais']['ultima_op']);
+confere('ficha: cada operação ganha o recebido', 1120.0, $ficha['ops'][1]['recebido']);
+confere('ficha: operação sem parcela recebida fica com zero', 0.0, clientes_ficha_montar([$opsFicha[0]], [])['ops'][0]['recebido']);
+confere('ficha: cliente sem operações', [0, 0.0, null], (static fn($t) => [$t['n_ops'], $t['resultado'], $t['ultima_op']])(clientes_ficha_montar([], [])['totais']));

@@ -87,14 +87,6 @@ function opOrdem(string $coluna, string $rotulo, string $classe = ''): string
         . $rotulo . $seta . '</a>';
 }
 
-const OP_PILL = [
-    'atrasada' => ['s-problema', 'exclamation-triangle-fill'],
-    'em_dia' => ['s-aberto', 'clock'],
-    'quitada' => ['s-concluida', 'check-circle-fill'],
-    'sem_parcelas' => ['s-parcial', 'exclamation-circle'],
-    'perda' => ['s-neutro', 'x-circle'],
-];
-
 // Chips dos filtros ativos (a aba de situação não entra: ela já aparece marcada).
 $ativos = [];
 if ($q['search'] !== '') $ativos[] = ['Busca: ' . $q['search'], ['search' => null]];
@@ -367,7 +359,7 @@ require_once 'head.php';
                     <?php echo opOrdem('falta_receber', 'Falta receber', 'n'); ?>
                     <span class="h"></span>
                     <?php foreach ($pagLinhas as $op):
-                        [$pillCls, $pillIco] = OP_PILL[$op['situacao']];
+                        [$pillCls, $pillIco] = OPERACOES_PILL[$op['situacao']];
                         $url = 'detalhes_operacao.php?id=' . $op['id']; ?>
                         <div class="op-row">
                             <div class="c-op">

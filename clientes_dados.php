@@ -234,3 +234,55 @@ function clientes_contar_abas(array $cls): array
     }
     return $n;
 }
+
+/** Operações e números de um cliente para a ficha (visualizar_cliente.php). Mesma regra de cliente da tela Operações. */
+function clientes_ficha(PDO $pdo, int $clienteId, string $hoje): array
+{
+    require_once __DIR__ . '/operacoes_dados.php';
+    require_once __DIR__ . '/recebiveis_dados.php';
+    $ops = operacoes_filtrar(operacoes_buscar($pdo, $hoje), ['cliente_id' => $clienteId]);
+    $porOp = [];
+    if ($ops) {
+        $ids = array_column($ops, 'id');
+        $recebidos = "'" . implode("','", RECEBIVEIS_STATUS_RECEBIDOS) . "'";
+        $stmt = $pdo->prepare(
+            "SELECT operacao_id,
+                    SUM(CASE WHEN status IN ($recebidos) THEN COALESCE(valor_recebido, valor_original) ELSE 0 END) AS recebido,
+                    SUM(CASE WHEN status = 'Perdido' THEN valor_original ELSE 0 END) AS perdido
+               FROM recebiveis WHERE operacao_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")
+              GROUP BY operacao_id"
+        );
+        $stmt->execute($ids);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $porOp[(int) $r['operacao_id']] = $r;
+        }
+    }
+    return clientes_ficha_montar($ops, $porOp);
+}
+
+/**
+ * Junta as operações com o recebido/perdido de cada uma e soma. Sem banco.
+ * Resultado = recebido − emprestado (dinheiro que já voltou a mais); previsto = se o que falta entrar.
+ */
+function clientes_ficha_montar(array $ops, array $porOp): array
+{
+    $ops = array_map(static fn(array $o): array => $o + [
+        'recebido' => (float) ($porOp[$o['id']]['recebido'] ?? 0),
+        'perdido' => (float) ($porOp[$o['id']]['perdido'] ?? 0),
+    ], $ops);
+    $soma = static fn(string $campo): float => round((float) array_sum(array_column($ops, $campo)), 2);
+    $totais = [
+        'n_ops' => count($ops),
+        'emprestado' => $soma('pago'),
+        'nominal' => $soma('nominal'),
+        'lucro_previsto' => $soma('lucro'),
+        'recebido' => $soma('recebido'),
+        'falta_receber' => $soma('falta_receber'),
+        'atrasado' => $soma('atrasado'),
+        'perdido' => $soma('perdido'),
+        'ultima_op' => $ops ? max(array_column($ops, 'data')) : null,
+    ];
+    $totais['resultado'] = round($totais['recebido'] - $totais['emprestado'], 2);
+    $totais['resultado_previsto'] = round($totais['resultado'] + $totais['falta_receber'], 2);
+    return ['ops' => $ops, 'totais' => $totais];
+}

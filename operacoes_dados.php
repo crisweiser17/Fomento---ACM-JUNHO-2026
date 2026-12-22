@@ -14,6 +14,14 @@ const OPERACOES_SITUACOES = [
 // Ordem de "Situação" na ordenação: o que pede ação primeiro.
 const OPERACOES_SITUACAO_PESO = ['atrasada' => 0, 'sem_parcelas' => 1, 'em_dia' => 2, 'perda' => 3, 'quitada' => 4];
 const OPERACOES_ORDENS = ['id', 'situacao', 'pago', 'lucro', 'falta_receber'];
+// Selo de cada situação nas listas: [classe do status-pill, ícone].
+const OPERACOES_PILL = [
+    'atrasada' => ['s-problema', 'exclamation-triangle-fill'],
+    'em_dia' => ['s-aberto', 'clock'],
+    'quitada' => ['s-concluida', 'check-circle-fill'],
+    'sem_parcelas' => ['s-parcial', 'exclamation-circle'],
+    'perda' => ['s-neutro', 'x-circle'],
+];
 
 /**
  * Todas as operações com os números das parcelas, numa consulta só.

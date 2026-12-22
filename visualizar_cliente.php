@@ -3,8 +3,10 @@
 require_once 'db_connection.php'; // Conexão $pdo
 require_once 'whatsapp_helpers.php';
 require_once 'parentes.php';
+require_once 'clientes_dados.php';
 
 $pageTitle = "Visualizar Cliente";
+const CLIENTE_OPS_NA_FICHA = 10; // mais que isso: botão para a tela Operações filtrada
 $cliente = null;
 $socios = [];
 
@@ -40,53 +42,18 @@ try {
     die("Erro ao buscar dados do cliente: " . $e->getMessage());
 }
 
-// ===== KPIs / Operações =====
-$kpis = [
-    'total_ops' => 0,
-    'volume_total' => 0,
-    'volume_12m' => 0,
-    'lucro_12m' => 0,
-    'ticket_medio' => 0,
-    'ultima_data' => null,
-    'ultimas_ops' => [],
-];
+// ===== Operações e números =====
+// Empréstimo não tem cedente: o cliente é o tomador nas parcelas (mesma regra da tela Operações).
+$ficha = clientes_ficha_montar([], []);
 try {
-    $stmtKpi = $pdo->prepare("
-        SELECT
-            COUNT(*) AS total_ops,
-            COALESCE(SUM(total_original_calc), 0) AS volume_total,
-            COALESCE(SUM(CASE WHEN data_operacao >= DATE_SUB(NOW(), INTERVAL 12 MONTH) THEN total_original_calc ELSE 0 END), 0) AS volume_12m,
-            COALESCE(SUM(CASE WHEN data_operacao >= DATE_SUB(NOW(), INTERVAL 12 MONTH) THEN total_lucro_liquido_calc ELSE 0 END), 0) AS lucro_12m,
-            MAX(data_operacao) AS ultima_data
-        FROM operacoes
-        WHERE cedente_id = :cid
-    ");
-    $stmtKpi->bindValue(':cid', $clienteId, PDO::PARAM_INT);
-    $stmtKpi->execute();
-    $row = $stmtKpi->fetch(PDO::FETCH_ASSOC);
-    if ($row) {
-        $kpis['total_ops']    = (int) $row['total_ops'];
-        $kpis['volume_total'] = (float) $row['volume_total'];
-        $kpis['volume_12m']   = (float) $row['volume_12m'];
-        $kpis['lucro_12m']    = (float) $row['lucro_12m'];
-        $kpis['ultima_data']  = $row['ultima_data'];
-        $kpis['ticket_medio'] = $kpis['total_ops'] > 0 ? $kpis['volume_total'] / $kpis['total_ops'] : 0;
-    }
-
-    // Últimas 5 operações
-    $stmtOps = $pdo->prepare("
-        SELECT id, data_operacao, total_original_calc, total_liquido_pago_calc, tipo_operacao
-        FROM operacoes
-        WHERE cedente_id = :cid
-        ORDER BY data_operacao DESC, id DESC
-        LIMIT 5
-    ");
-    $stmtOps->bindValue(':cid', $clienteId, PDO::PARAM_INT);
-    $stmtOps->execute();
-    $kpis['ultimas_ops'] = $stmtOps->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $e) {
-    // Silencioso: KPIs ficam zerados se a tabela não existir ainda
+    $ficha = clientes_ficha($pdo, $clienteId, (string) $pdo->query('SELECT CURDATE()')->fetchColumn());
+} catch (Throwable $e) {
+    error_log('visualizar_cliente.php: ' . $e->getMessage());
 }
+$t = $ficha['totais'];
+$opsCliente = array_slice($ficha['ops'], 0, CLIENTE_OPS_NA_FICHA);
+$urlOperacoes = 'listar_operacoes.php?filter_cedente=' . $clienteId;
+$urlRecebiveis = 'listar_recebiveis.php?cliente_id=' . $clienteId;
 
 // ===== Helpers =====
 function formatDocumento($documento) {
@@ -157,7 +124,7 @@ function diasDesde($dataStr) {
     } catch (Exception $e) { return null; }
 }
 
-$ultimaDias = diasDesde($kpis['ultima_data']);
+$ultimaDias = diasDesde($t['ultima_op']);
 $cadastroFmt = '';
 if (!empty($cliente['data_cadastro'])) {
     try { $cadastroFmt = (new DateTime($cliente['data_cadastro']))->format('d/m/Y'); } catch (Exception $e) {}
@@ -293,23 +260,43 @@ require_once 'head.php';
         .contact-chip.email { background: #eef4ff; border-color: #c8dafc; color: #0a4ea8; }
         .contact-chip.tel   { background: #f3eeff; border-color: #ddd0f5; color: #5a32a3; }
 
-        .info-tabs {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 14px;
-            overflow: hidden;
-            margin-bottom: 18px;
+
+        .view-hero.is-neg { background: linear-gradient(135deg, #8a2430 0%, #b02a37 100%); }
+        .view-hero.is-pend { background: linear-gradient(135deg, #3d4a5c 0%, #5b6b80 100%); }
+        .view-kpi .k-sub { font-size: 0.75rem; color: var(--neutral); margin-top: 1px; }
+        .view-kpi.k-bad { background: var(--app-danger-soft); border-color: var(--app-danger-border); }
+        .view-kpi.k-bad .k-value, .view-kpi.k-bad .k-sub { color: var(--app-danger); }
+
+        /* Operações do cliente: operação | situação | emprestado | recebido | falta — vira cartão no celular */
+        .section-card.s-ops .section-head { flex-wrap: wrap; }
+        .ops-links { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+        .cli-ops { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(12rem, 1.5fr) repeat(3, minmax(7.5rem, auto)); }
+        .cli-ops > .h { font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; font-weight: 700; color: var(--neutral);
+                        padding: 9px 14px; background: var(--surface-2); border-bottom: 1px solid var(--border); white-space: nowrap; }
+        .cli-ops > .h.n { text-align: right; }
+        .cli-op { display: contents; color: inherit; text-decoration: none; }
+        .cli-op > div { display: flex; flex-direction: column; justify-content: center; padding: 11px 14px; border-bottom: 1px solid var(--border); min-width: 0; }
+        .cli-op:hover > div { background: var(--surface-2); }
+        .cli-op .sub { font-size: .8rem; color: var(--neutral); margin-top: 2px; }
+        .cli-op .status-pill { align-self: flex-start; }
+        .cli-op .n { text-align: right; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .cli-op .loss { color: var(--app-danger); font-weight: 700; }
+        .cli-op .lbl { display: none; }
+        .cli-ops-mais { display: block; padding: 10px 14px; text-align: center; font-weight: 600; text-decoration: none; }
+        @media (max-width: 767.98px) {
+            .ops-links { margin-left: 0; width: 100%; }
+            .cli-ops { display: block; }
+            .cli-ops > .h { display: none; }
+            .cli-op { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "op op op" "sit sit sit" "emp rec falta";
+                      gap: 8px 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+            .cli-op > div { padding: 0; border: 0; }
+            .cli-op:hover > div { background: none; }
+            .cli-op .c-op { grid-area: op; flex-direction: row; justify-content: flex-start; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+            .cli-op .c-sit { grid-area: sit; }
+            .cli-op .c-emp { grid-area: emp; } .cli-op .c-rec { grid-area: rec; } .cli-op .c-falta { grid-area: falta; }
+            .cli-op .n { text-align: left; align-items: flex-start; justify-content: flex-start; }
+            .cli-op .lbl { display: block; font-size: .66rem; text-transform: uppercase; color: var(--neutral); font-weight: 600; white-space: nowrap; }
         }
-        .ops-table { font-size: 0.88rem; margin-bottom: 0; }
-        .ops-table thead th {
-            background: var(--surface-2);
-            font-size: 0.72rem;
-            text-transform: uppercase;
-            color: var(--neutral);
-            border-bottom: 1px solid var(--border);
-            padding: 10px 8px;
-        }
-        .ops-table tbody td { vertical-align: middle; padding: 10px 8px; }
 
         .empty-block {
             padding: 28px 18px;
@@ -356,6 +343,64 @@ require_once 'head.php';
 
             <!-- ====== LEFT: dados do cliente ====== -->
             <div class="col-xl-8">
+
+                <!-- Operações do cliente: o que a pessoa vem ver primeiro -->
+                <div class="section-card s-ops">
+                    <div class="section-head">
+                        <span class="step-num"><?php echo ++$secao; ?></span>
+                        <h2>Operações</h2>
+                        <span class="head-meta"><?php echo $t['n_ops'] . ($t['n_ops'] === 1 ? ' operação' : ' operações'); ?></span>
+                        <?php if ($t['n_ops'] > 0): ?>
+                            <div class="ops-links">
+                                <a href="<?php echo $urlOperacoes; ?>" class="btn btn-outline-primary btn-sm"><i class="bi bi-list-ul"></i> Ver em Operações</a>
+                                <a href="<?php echo $urlRecebiveis; ?>" class="btn btn-outline-primary btn-sm"><i class="bi bi-receipt"></i> Ver parcelas</a>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                    <div class="section-body p-0">
+                        <?php if (!$opsCliente): ?>
+                            <div class="empty-block">
+                                <i class="bi bi-inbox d-block mb-2"></i>
+                                Nenhuma operação com este cliente ainda.
+                            </div>
+                        <?php else: ?>
+                            <div class="cli-ops">
+                                <span class="h">Operação</span>
+                                <span class="h">Situação</span>
+                                <span class="h n">Emprestado</span>
+                                <span class="h n">Recebido</span>
+                                <span class="h n">Falta receber</span>
+                                <?php foreach ($opsCliente as $op):
+                                    [$pillCls, $pillIco] = OPERACOES_PILL[$op['situacao']]; ?>
+                                    <a class="cli-op" href="detalhes_operacao.php?id=<?php echo $op['id']; ?>">
+                                        <div class="c-op">
+                                            <strong>#<?php echo $op['id']; ?></strong>
+                                            <span class="sub"><?php echo $op['tipo_operacao'] === 'emprestimo' ? 'Empréstimo' : 'Antecipação'; ?> · <?php echo operacoes_data($op['data']); ?></span>
+                                        </div>
+                                        <div class="c-sit">
+                                            <span class="status-pill <?php echo $pillCls; ?>"><i class="bi bi-<?php echo $pillIco; ?>"></i> <?php echo htmlspecialchars($op['situacao_rotulo']); ?></span>
+                                            <?php if ($op['situacao_detalhe'] !== ''): ?><span class="sub"><?php echo htmlspecialchars($op['situacao_detalhe']); ?></span><?php endif; ?>
+                                        </div>
+                                        <div class="n c-emp"><span class="lbl">Emprestado</span><?php echo moedaBR($op['pago']); ?></div>
+                                        <div class="n c-rec"><span class="lbl">Recebido</span><?php echo moedaBR($op['recebido']); ?></div>
+                                        <div class="n c-falta"><span class="lbl">Falta receber</span>
+                                            <?php if ($op['falta_receber'] > 0): ?>
+                                                <span class="<?php echo $op['atrasado'] > 0 ? 'loss' : ''; ?>"><?php echo moedaBR($op['falta_receber']); ?></span>
+                                            <?php elseif ($op['perdido'] > 0): ?>
+                                                <span class="text-muted">perdido <?php echo moedaBR($op['perdido']); ?></span>
+                                            <?php else: ?>
+                                                <span class="text-muted">—</span>
+                                            <?php endif; ?>
+                                        </div>
+                                    </a>
+                                <?php endforeach; ?>
+                            </div>
+                            <?php if ($t['n_ops'] > count($opsCliente)): ?>
+                                <a class="cli-ops-mais" href="<?php echo $urlOperacoes; ?>">Ver as <?php echo $t['n_ops']; ?> operações <i class="bi bi-arrow-right"></i></a>
+                            <?php endif; ?>
+                        <?php endif; ?>
+                    </div>
+                </div>
 
                 <!-- Dados Empresa -->
                 <div class="section-card">
@@ -656,52 +701,63 @@ require_once 'head.php';
             </div>
 
             <!-- ====== RIGHT: sticky panel ====== -->
-            <div class="col-xl-4">
+            <div class="col-xl-4 order-first order-xl-last"><!-- no celular o resumo vem antes dos dados -->
                 <div class="sticky-panel">
                     <div class="panel-head">
                         <h3><i class="bi bi-bar-chart-fill"></i> Resumo do Cliente</h3>
                         <span class="badge bg-light text-success">Ativo</span>
                     </div>
 
-                    <!-- Hero -->
-                    <div class="view-hero">
-                        <div class="label">Volume operado (12 meses)</div>
-                        <div class="value"><?php echo moedaBR($kpis['volume_12m']); ?></div>
+                    <!-- Hero: quanto o cliente já deu (ou tirou) de resultado -->
+                    <?php // vermelho só se nem recebendo tudo empata; negativo com parcela a receber é capital ainda voltando
+                        $heroCls = $t['resultado_previsto'] < 0 ? 'is-neg' : ($t['resultado'] < 0 ? 'is-pend' : ''); ?>
+                    <div class="view-hero <?php echo $heroCls; ?>">
+                        <div class="label">Resultado até hoje</div>
+                        <div class="value"><?php echo ($t['resultado'] < 0 ? '− ' : '') . moedaBR(abs($t['resultado'])); ?></div>
                         <div class="sub">
-                            <?php
-                            $totalOps = $kpis['total_ops'];
-                            echo $totalOps . ' ' . ($totalOps === 1 ? 'operação total' : 'operações totais');
-                            if ($kpis['ticket_medio'] > 0) {
-                                echo ' · ticket médio ' . moedaBR($kpis['ticket_medio']);
-                            }
-                            ?>
+                            <?php if ($t['n_ops'] === 0): ?>
+                                Ainda não operou.
+                            <?php else: ?>
+                                recebeu <?php echo moedaBR($t['recebido']); ?> de <?php echo moedaBR($t['emprestado']); ?> emprestado
+                                <?php if ($t['falta_receber'] > 0): ?>
+                                    <br>se receber o que falta: <?php echo moedaBR($t['resultado_previsto']); ?>
+                                <?php endif; ?>
+                            <?php endif; ?>
                         </div>
                     </div>
 
                     <!-- KPIs -->
                     <div class="view-kpi-grid">
                         <div class="view-kpi">
-                            <div class="k-label">Operações totais</div>
-                            <div class="k-value"><?php echo $kpis['total_ops']; ?></div>
+                            <div class="k-label">Emprestado</div>
+                            <div class="k-value"><?php echo moedaCompact($t['emprestado']); ?></div>
                         </div>
                         <div class="view-kpi">
-                            <div class="k-label">Volume total</div>
-                            <div class="k-value"><?php echo moedaCompact($kpis['volume_total']); ?></div>
+                            <div class="k-label">Recebido</div>
+                            <div class="k-value"><?php echo moedaCompact($t['recebido']); ?></div>
                         </div>
-                        <div class="view-kpi">
-                            <div class="k-label">Última operação</div>
-                            <div class="k-value">
-                                <?php
-                                if ($ultimaDias === null) echo '—';
-                                elseif ($ultimaDias === 0) echo 'hoje';
-                                elseif ($ultimaDias === 1) echo 'ontem';
-                                else echo 'há ' . $ultimaDias . ' dias';
-                                ?>
-                            </div>
+                        <div class="view-kpi <?php echo $t['atrasado'] > 0 ? 'k-bad' : ''; ?>">
+                            <div class="k-label">Falta receber</div>
+                            <div class="k-value"><?php echo moedaCompact($t['falta_receber']); ?></div>
+                            <?php if ($t['atrasado'] > 0): ?><div class="k-sub"><?php echo moedaBR($t['atrasado']); ?> atrasado</div><?php endif; ?>
+                        </div>
+                        <div class="view-kpi <?php echo $t['perdido'] > 0 ? 'k-bad' : ''; ?>">
+                            <div class="k-label">Perdido</div>
+                            <div class="k-value"><?php echo moedaCompact($t['perdido']); ?></div>
                         </div>
                         <div class="view-kpi k-good">
-                            <div class="k-label">Lucro 12 meses</div>
-                            <div class="k-value"><?php echo moedaCompact($kpis['lucro_12m']); ?></div>
+                            <div class="k-label">Lucro contratado</div>
+                            <div class="k-value"><?php echo moedaCompact($t['lucro_previsto']); ?></div>
+                        </div>
+                        <div class="view-kpi">
+                            <div class="k-label">Operações</div>
+                            <div class="k-value"><?php echo $t['n_ops']; ?></div>
+                            <div class="k-sub"><?php
+                                if ($ultimaDias === null) echo 'nenhuma ainda';
+                                elseif ($ultimaDias === 0) echo 'última hoje';
+                                elseif ($ultimaDias === 1) echo 'última ontem';
+                                else echo 'última há ' . $ultimaDias . ' dias';
+                            ?></div>
                         </div>
                     </div>
 
@@ -731,6 +787,10 @@ require_once 'head.php';
                         <a href="simulacao.php?cliente_id=<?php echo (int)$cliente['id']; ?>" class="btn btn-primary">
                             <i class="bi bi-calculator-fill"></i> Nova Simulação
                         </a>
+                        <?php if ($t['n_ops'] > 0): ?>
+                            <a href="<?php echo $urlOperacoes; ?>" class="btn btn-outline-primary"><i class="bi bi-list-ul"></i> Ver operações</a>
+                            <a href="<?php echo $urlRecebiveis; ?>" class="btn btn-outline-primary"><i class="bi bi-receipt"></i> Ver parcelas (recebíveis)</a>
+                        <?php endif; ?>
                         <a href="form_cliente.php?id=<?php echo (int)$cliente['id']; ?>" class="btn btn-outline-warning">
                             <i class="bi bi-pencil-square"></i> Editar Cadastro
                         </a>
@@ -740,47 +800,6 @@ require_once 'head.php';
                     </div>
                 </div>
 
-                <!-- Últimas operações -->
-                <?php if (!empty($kpis['ultimas_ops'])): ?>
-                <div class="info-tabs mt-3">
-                    <div class="px-3 py-2 d-flex justify-content-between align-items-center" style="background:var(--surface-2);border-bottom:1px solid var(--border);">
-                        <strong class="small text-uppercase text-muted">Últimas Operações</strong>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table ops-table mb-0">
-                            <thead>
-                                <tr>
-                                    <th>#</th>
-                                    <th>Data</th>
-                                    <th class="text-end">Valor</th>
-                                    <th>Tipo</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($kpis['ultimas_ops'] as $op): ?>
-                                    <tr>
-                                        <td>
-                                            <a href="detalhes_operacao.php?id=<?php echo (int)$op['id']; ?>" class="text-decoration-none">
-                                                <strong>#<?php echo (int)$op['id']; ?></strong>
-                                            </a>
-                                        </td>
-                                        <td><?php
-                                            try { echo (new DateTime($op['data_operacao']))->format('d/m/Y'); }
-                                            catch (Exception $e) { echo '—'; }
-                                        ?></td>
-                                        <td class="text-end"><?php echo moedaBR($op['total_original_calc']); ?></td>
-                                        <td>
-                                            <span class="badge bg-light text-dark border">
-                                                <?php echo $op['tipo_operacao'] === 'emprestimo' ? 'Empréstimo' : 'Antecipação'; ?>
-                                            </span>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                <?php endif; ?>
             </div>
 
         </div>
