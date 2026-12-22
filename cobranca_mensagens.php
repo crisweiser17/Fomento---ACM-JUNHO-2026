@@ -8,11 +8,15 @@ function primeiro_nome(?string $nome): string
     return $partes[0] === '' ? '' : mb_convert_case(mb_strtolower($partes[0]), MB_CASE_TITLE, 'UTF-8');
 }
 
-/** Razão social do config.json (Configurações), usada no texto das cobranças. */
+/** Nome da empresa nas cobranças: o apelido de Configurações; vazio = razão social. */
+function nome_empresa_cobranca(array $cfg): string
+{
+    return trim((string) ($cfg['empresa_nome_cobranca'] ?? '')) ?: trim((string) ($cfg['empresa_razao_social'] ?? ''));
+}
+
 function nome_empresa_config(): string
 {
-    $cfg = json_decode((string) @file_get_contents(__DIR__ . '/config.json'), true);
-    return trim((string) ($cfg['empresa_razao_social'] ?? ''));
+    return nome_empresa_cobranca(json_decode((string) @file_get_contents(__DIR__ . '/config.json'), true) ?: []);
 }
 
 function moeda_br(float $valor): string
@@ -86,7 +90,7 @@ function mensagem_cobranca_cliente(string $nomeCliente, string $empresa, array $
     foreach ($parcelas as $p) {
         $linha = "• Parcela {$p['numero']}/{$p['total']} — venceu em " . data_br($p['vencimento']) . ': ' . moeda_br((float) $p['valor_atual']);
         if (!empty($p['link'])) {
-            $linha .= "\n  Pagar: {$p['link']}";
+            $linha .= "\n  Pagar pelo Pix: {$p['link']}";
         }
         $linhas[] = $linha;
     }

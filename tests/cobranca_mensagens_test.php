@@ -35,3 +35,14 @@ $cliente = mensagem_cobranca_cliente('ALESANDRO DA ROCHA', 'LCMX LTDA', [
 confere('cliente: total somado', true, strpos($cliente, 'R$ 2.230,51') !== false);
 confere('cliente: lista as duas parcelas', true, strpos($cliente, '2/3') !== false && strpos($cliente, '3/3') !== false);
 confere('cliente: link de cada parcela', true, strpos($cliente, 'id=25') !== false && strpos($cliente, 'id=26') !== false);
+
+// Vencidas: cada parcela leva o link do Pix para clicar e pagar.
+$msgVencidas = mensagem_cobranca_cliente('GUSTAVO HENRIQUE', 'LCMX LTDA', [
+    ['numero' => 3, 'total' => 8, 'vencimento' => '2026-12-20', 'valor_atual' => 670.0, 'link' => 'https://app/pix.php?id=5&t=x'],
+]);
+confere('vencidas: link do Pix na parcela', true, str_contains($msgVencidas, "Pagar pelo Pix: https://app/pix.php?id=5&t=x"));
+
+// Nome nas cobranças: apelido de Configurações; em branco cai na razão social.
+confere('nome cobrança: apelido', 'LCMX Cred', nome_empresa_cobranca(['empresa_nome_cobranca' => ' LCMX Cred ', 'empresa_razao_social' => 'LCMX LTDA']));
+confere('nome cobrança: vazio usa razão social', 'LCMX LTDA', nome_empresa_cobranca(['empresa_nome_cobranca' => '  ', 'empresa_razao_social' => 'LCMX LTDA']));
+confere('nome cobrança: sem config', '', nome_empresa_cobranca([]));

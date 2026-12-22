@@ -97,6 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
     // Dados da Empresa
     $newEmpresaRazaoSocial = $_POST['empresa_razao_social'] ?? '';
+    $newEmpresaNomeCobranca = mb_substr(trim((string) ($_POST['empresa_nome_cobranca'] ?? '')), 0, 80);
     $newEmpresaDocumento = $_POST['empresa_documento'] ?? '';
     $newEmpresaRepresentanteNome = $_POST['empresa_representante_nome'] ?? '';
     $newEmpresaRepresentanteCpf = $_POST['empresa_representante_cpf'] ?? '';
@@ -144,6 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             "conta_tipo" => $newContaTipo,
             "conta_pix" => $newContaPix,
             "empresa_razao_social" => $newEmpresaRazaoSocial,
+            "empresa_nome_cobranca" => $newEmpresaNomeCobranca,
             "empresa_documento" => $newEmpresaDocumento,
             "empresa_representante_nome" => $newEmpresaRepresentanteNome,
             "empresa_representante_cpf" => $newEmpresaRepresentanteCpf,
@@ -549,6 +551,14 @@ require_once 'head.php';
                             <label for="empresa_documento" class="form-label">CNPJ/CPF</label>
                             <input type="text" class="form-control" id="empresa_documento" name="empresa_documento" value="<?php echo htmlspecialchars($currentConfig['empresa_documento'] ?? ''); ?>" placeholder="00.000.000/0001-00">
                             <div class="help-line">Identifica o credor nos documentos gerados.</div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-7">
+                            <label for="empresa_nome_cobranca" class="form-label">Nome nas mensagens de cobrança</label>
+                            <input type="text" class="form-control" id="empresa_nome_cobranca" name="empresa_nome_cobranca" maxlength="80" value="<?php echo htmlspecialchars($currentConfig['empresa_nome_cobranca'] ?? ''); ?>" placeholder="Ex.: LCMX Cred">
+                            <div class="help-line">Apelido que o cliente vê no WhatsApp ("parcela 3/8 do seu contrato com a <strong>LCMX Cred</strong>"). Em branco, usa a razão social.</div>
                         </div>
                     </div>
 
