@@ -10,6 +10,7 @@ require_once 'db_connection.php'; // Conexão $pdo
 require_once 'funcoes_compensacao.php'; // Funções de compensação
 require_once 'funcoes_calculo_central.php'; // Funções de cálculo centralizadas
 require_once 'funcoes_perda.php';
+require_once 'recebiveis_dados.php'; // recebiveis_baixa_texto
 
 // --- Constantes e Funções de Formatação e IOF ---
 define('IOF_ADICIONAL_RATE', 0.0038);
@@ -170,9 +171,10 @@ $chartDataRaw = []; // Armazena todos os pontos de dados por mês/tipo
 
 if ($operacao && !isset($error_message)) {
     try {
-        $sql_rec = "SELECT r.*, COALESCE(s.empresa, s.nome) as sacado_nome, r.sacado_id, s.representante_estado_civil as sacado_representante_estado_civil
+        $sql_rec = "SELECT r.*, u.email AS baixa_usuario, COALESCE(s.empresa, s.nome) as sacado_nome, r.sacado_id, s.representante_estado_civil as sacado_representante_estado_civil
                    FROM recebiveis r
                    LEFT JOIN clientes s ON r.sacado_id = s.id
+                   LEFT JOIN usuarios u ON u.id = r.baixa_usuario_id
                    WHERE r.operacao_id = :operacao_id
                    ORDER BY r.data_vencimento ASC";
         $stmt_rec = $pdo->prepare($sql_rec);
@@ -916,10 +918,12 @@ require_once 'head.php';
                                     <td class="text-center">
                                         <div class="text-nowrap"><?php echo formatHtmlDate($r['data_vencimento']); ?></div>
                                         <?php
+                                        $baixaTexto = recebiveis_baixa_texto($r['baixa_por'] ?? null, $r['baixa_usuario'] ?? null);
+                                        $baixaHtml = $baixaTexto !== '' ? '<div class="small text-muted">' . htmlspecialchars($baixaTexto) . '</div>' : '';
                                         if ($is_recebido && !empty($r['data_recebimento'])) {
-                                            echo '<div class="small text-success text-nowrap"><i class="bi bi-check-circle"></i> pago em ' . formatHtmlDate($r['data_recebimento']) . '</div>';
+                                            echo '<div class="small text-success text-nowrap"><i class="bi bi-check-circle"></i> pago em ' . formatHtmlDate($r['data_recebimento']) . '</div>' . $baixaHtml;
                                         } elseif ($is_compensado) {
-                                            echo '<div class="small text-muted">—</div>';
+                                            echo $baixaHtml ?: '<div class="small text-muted">—</div>';
                                         } elseif ($dias_atraso_hoje < 0) {
                                             echo '<div class="small text-danger fw-bold text-nowrap">' . abs($dias_atraso_hoje) . ' dias em atraso</div>';
                                         } elseif ($dias_atraso_hoje === 0) {

@@ -228,6 +228,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
         'pix_gerado_em' => 'DATETIME DEFAULT NULL',
         // quanto a parcela já lançou no lucro da operação (juros + / desconto −), ver recebiveis_lancar_ajuste_lucro()
         'ajuste_lucro' => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        // quem deu a baixa: 'manual' | 'pix' | 'renovacao' | 'migracao' (ver recebiveis_baixa_texto)
+        'baixa_por' => 'VARCHAR(20) DEFAULT NULL',
+        'baixa_usuario_id' => 'INT DEFAULT NULL',
+        'baixa_em' => 'DATETIME DEFAULT NULL',
     ];
     foreach ($recebiveis_columns as $column => $definition) {
         $queries[] = "ALTER TABLE recebiveis ADD COLUMN $column $definition";

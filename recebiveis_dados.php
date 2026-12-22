@@ -61,6 +61,8 @@ function recebiveis_filtros(array $get): array
         'prazo'       => $aba === 'receber' && isset(RECEBIVEIS_PRAZOS[$prazo]) ? $prazo : 'todos',
         'situacao'    => $aba === 'receber' && $situacao === 'problema' ? 'problema' : '',
         'tipo'        => in_array($tipo, ['emprestimo', 'antecipacao'], true) ? $tipo : '',
+        // ficha do cliente: parcelas onde ele é o cedente ou o devedor
+        'cliente_id'  => ctype_digit((string) ($get['cliente_id'] ?? '')) ? (int) $get['cliente_id'] : 0,
         'search'      => trim((string) ($get['search'] ?? '')),
         'data_inicio' => recebiveis_data_valida((string) ($get['data_inicio'] ?? '')),
         'data_fim'    => recebiveis_data_valida((string) ($get['data_fim'] ?? '')),
@@ -92,6 +94,11 @@ function recebiveis_where(array $f, bool $comAba = true): array
     if ($f['tipo'] !== '') {
         $where[] = 'o.tipo_operacao = :tipo';
         $params[':tipo'] = $f['tipo'];
+    }
+    if ($f['cliente_id'] > 0) {
+        $where[] = '(o.cedente_id = :cliente_ced OR r.sacado_id = :cliente_sac)';
+        $params[':cliente_ced'] = $f['cliente_id'];
+        $params[':cliente_sac'] = $f['cliente_id'];
     }
     if ($f['data_inicio'] !== '') {
         $where[] = 'r.data_vencimento >= :data_inicio';
@@ -236,4 +243,20 @@ function recebiveis_lancar_ajuste_lucro(PDO $pdo, int $id): float
         }
         throw $e;
     }
+}
+
+/**
+ * Como a parcela foi baixada, para mostrar ao lado do "pago em".
+ * baixa_por: 'manual' (tela, com usuário), 'pix' (baixa automática), 'renovacao' (abatimento, com usuário), 'migracao'.
+ */
+function recebiveis_baixa_texto(?string $baixaPor, ?string $usuario): string
+{
+    $quem = $usuario !== null && $usuario !== '' ? " por $usuario" : '';
+    return match ($baixaPor) {
+        'pix' => 'Pix automático',
+        'manual' => 'baixa manual' . $quem,
+        'renovacao' => 'renovação' . $quem,
+        'migracao' => 'baixa no Danilinho Cred',
+        default => '',
+    };
 }

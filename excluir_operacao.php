@@ -77,7 +77,8 @@ if (!isset($_GET['id']) || !is_numeric($_GET['id']) || (int)$_GET['id'] <= 0) {
             // Atualizar status do recebível. Voltando para Em Aberto, desfaz também o "recebido"
             // gravado pela renovação com abatimento.
             $sql_update_status = $novo_status === 'Em Aberto'
-                ? "UPDATE recebiveis SET status = :status, data_recebimento = NULL, valor_recebido = NULL, forma_recebimento = NULL WHERE id = :recebivel_id"
+                ? "UPDATE recebiveis SET status = :status, data_recebimento = NULL, valor_recebido = NULL, forma_recebimento = NULL,
+                          baixa_por = NULL, baixa_usuario_id = NULL, baixa_em = NULL WHERE id = :recebivel_id"
                 : "UPDATE recebiveis SET status = :status WHERE id = :recebivel_id";
             $stmt_update = $pdo->prepare($sql_update_status);
             $stmt_update->execute([

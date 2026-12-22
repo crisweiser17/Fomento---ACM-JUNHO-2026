@@ -65,3 +65,18 @@ confere('recebida com desconto tira a diferença', -20.01, recebiveis_ajuste_luc
 confere('recebida pelo valor cheio (valor vazio) não muda', 0.0, recebiveis_ajuste_lucro('Recebido', null, 1020.01));
 confere('de volta em aberto não soma nada', 0.0, recebiveis_ajuste_lucro('Em Aberto', 1130.51, 1020.01));
 confere('perda não mexe aqui (tem regra própria)', 0.0, recebiveis_ajuste_lucro('Perdido', null, 1020.01));
+
+// Filtro por cliente (botão da ficha do cliente): pega o cliente como cedente ou como devedor.
+confere('cliente_id vem como número', 131, recebiveis_filtros(['cliente_id' => '131'])['cliente_id']);
+confere('cliente_id inválido é ignorado', 0, recebiveis_filtros(['cliente_id' => '1 OR 1=1'])['cliente_id']);
+[$wc, $pc] = recebiveis_where(recebiveis_filtros(['cliente_id' => '131', 'aba' => 'todos']));
+confere('filtro de cliente olha cedente e devedor', true, str_contains($wc, 'o.cedente_id = :cliente_ced') && str_contains($wc, 'r.sacado_id = :cliente_sac'));
+confere('filtro de cliente passa o id nos dois', [':cliente_ced' => 131, ':cliente_sac' => 131], $pc);
+
+// Quem deu a baixa (colunas baixa_por / baixa_usuario_id, e-mail do usuário vem do JOIN).
+confere('baixa automática do Pix', 'Pix automático', recebiveis_baixa_texto('pix', null));
+confere('baixa manual mostra o usuário', 'baixa manual por admin@admin.com', recebiveis_baixa_texto('manual', 'admin@admin.com'));
+confere('baixa manual sem usuário (apagado)', 'baixa manual', recebiveis_baixa_texto('manual', null));
+confere('renovação mostra o usuário', 'renovação por danilo@x.com', recebiveis_baixa_texto('renovacao', 'danilo@x.com'));
+confere('veio da migração', 'baixa no Danilinho Cred', recebiveis_baixa_texto('migracao', null));
+confere('baixa antiga sem registro', '', recebiveis_baixa_texto(null, null));

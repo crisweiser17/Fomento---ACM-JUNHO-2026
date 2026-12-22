@@ -392,7 +392,7 @@ try { // <<< O TRY COMEÇA AQUI e engloba TUDO até o commit
     }
 
     if ($renovacao !== null) {
-        renovacao_processar($pdo, (int) $operacaoId, $renovacao['parcelas']);
+        renovacao_processar($pdo, (int) $operacaoId, $renovacao['parcelas'], isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null);
     }
 
     // SE TUDO DEU CERTO ATÉ AQUI, CONFIRMA A TRANSAÇÃO (DENTRO DO TRY)

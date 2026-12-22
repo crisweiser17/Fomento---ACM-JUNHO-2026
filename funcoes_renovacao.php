@@ -89,7 +89,7 @@ function renovacao_calcular(PDO $pdo, int $tomadorId, array $ids): array
 }
 
 /** Quita as parcelas antigas contra a operação nova. Rodar dentro da transação do registro. */
-function renovacao_processar(PDO $pdo, int $operacaoNovaId, array $parcelas): void
+function renovacao_processar(PDO $pdo, int $operacaoNovaId, array $parcelas, ?int $usuarioId = null): void
 {
     $ins = $pdo->prepare("INSERT INTO compensacoes (
             operacao_principal_id, recebivel_compensado_id, valor_presente_compensacao, valor_original_recebivel,
@@ -101,10 +101,10 @@ function renovacao_processar(PDO $pdo, int $operacaoNovaId, array $parcelas): vo
     $stmtData->execute([$operacaoNovaId]);
     $dataRenovacao = $stmtData->fetchColumn() ?: date('Y-m-d');
     $upd = $pdo->prepare("UPDATE recebiveis SET status = 'Compensado', data_recebimento = ?, valor_recebido = ?,
-                                 forma_recebimento = 'Renovação'
+                                 forma_recebimento = 'Renovação', baixa_por = 'renovacao', baixa_usuario_id = ?, baixa_em = NOW()
                            WHERE id = ? AND status IN ('Em Aberto', 'Problema')");
     foreach ($parcelas as $p) {
-        $upd->execute([$dataRenovacao, $p['saldo'], (int) $p['id']]);
+        $upd->execute([$dataRenovacao, $p['saldo'], $usuarioId, (int) $p['id']]);
         if ($upd->rowCount() !== 1) {
             throw new RuntimeException("Parcela #{$p['id']} mudou de situação durante o registro.");
         }

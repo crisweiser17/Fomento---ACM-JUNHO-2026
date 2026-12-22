@@ -13,7 +13,8 @@ $hoje = date('Y-m-d');
 $fromSql = "FROM recebiveis r
             LEFT JOIN operacoes o ON r.operacao_id = o.id
             LEFT JOIN clientes s ON o.cedente_id = s.id
-            LEFT JOIN clientes sac ON r.sacado_id = sac.id";
+            LEFT JOIN clientes sac ON r.sacado_id = sac.id
+            LEFT JOIN usuarios u ON u.id = r.baixa_usuario_id";
 [$whereSql, $params] = recebiveis_where($f);
 [$whereSemAba, $paramsSemAba] = recebiveis_where($f, false);
 
@@ -50,7 +51,7 @@ try {
     $page = min($f['page'], $total_pages);
     $offset = ($page - 1) * $f['per_page'];
 
-    $stmt = $pdo->prepare("SELECT r.*, o.tipo_operacao, o.tipo_pagamento,
+    $stmt = $pdo->prepare("SELECT r.*, o.tipo_operacao, o.tipo_pagamento, u.email AS baixa_usuario,
                 COALESCE(s.empresa, s.nome) AS cedente_nome,
                 COALESCE(sac.empresa, sac.nome) AS sacado_nome
             $fromSql $whereSql
@@ -109,9 +110,11 @@ function linkOrdem(array $f, string $col, string $rotulo): string
 function prazoHtml(array $r, string $hoje): string
 {
     $st = $r['status_real'];
-    if ($st === 'Recebido') return '<span class="rel ok"><i class="bi bi-check-circle"></i> pago ' . diaMes($r['data_recebimento']) . '</span>';
+    $baixa = recebiveis_baixa_texto($r['baixa_por'] ?? null, $r['baixa_usuario'] ?? null);
+    $baixa = $baixa !== '' ? '<span class="rel quem">' . htmlspecialchars($baixa) . '</span>' : '';
+    if ($st === 'Recebido') return '<span class="rel ok"><i class="bi bi-check-circle"></i> pago ' . diaMes($r['data_recebimento']) . '</span>' . $baixa;
     if ($st === 'Perdido') return '<span class="rel bad"><i class="bi bi-x-octagon"></i> perda' . ($r['data_perda'] ? ' ' . diaMes($r['data_perda']) : '') . '</span>';
-    if (in_array($st, ['Compensado', 'Totalmente Compensado'], true)) return '<span class="rel">compensado</span>';
+    if (in_array($st, ['Compensado', 'Totalmente Compensado'], true)) return '<span class="rel">compensado</span>' . $baixa;
     $d = recebiveis_dias($r['data_vencimento'], $hoje);
     if ($d < 0) return '<span class="venc-pill atraso">' . abs($d) . ' dias de atraso</span>';
     if ($d === 0) return '<span class="venc-pill soon">vence hoje</span>';
@@ -203,12 +206,32 @@ $PRAZOS = ['todos' => 'Todas', 'atrasadas' => 'Atrasadas', 'hoje' => 'Vence hoje
 // Faixas só fazem sentido na ordem de vencimento crescente
 $comFaixas = $f['aba'] === 'receber' && $f['sort'] === 'data_vencimento' && $f['dir'] === 'asc';
 $exportQuery = http_build_query(array_diff_key($f, ['page' => 1, 'per_page' => 1, 'sort' => 1, 'dir' => 1]));
-$temFiltro = $f['tipo'] !== '' || $f['search'] !== '' || $f['data_inicio'] !== '' || $f['data_fim'] !== '' || $f['prazo'] !== 'todos' || $f['situacao'] !== '';
+// Campo "Cliente" dos filtros: só quem tem parcela (como devedor ou cedente).
+$clientesFiltro = [];
+try {
+    $clientesFiltro = $pdo->query(
+        "SELECT c.id, COALESCE(NULLIF(c.empresa, ''), c.nome) AS nome, c.documento_principal
+           FROM clientes c
+          WHERE EXISTS (SELECT 1 FROM recebiveis r JOIN operacoes o ON o.id = r.operacao_id
+                         WHERE r.sacado_id = c.id OR o.cedente_id = c.id)
+          ORDER BY nome"
+    )->fetchAll(PDO::FETCH_ASSOC);
+} catch (PDOException $e) {
+    error_log('listar_recebiveis.php clientes: ' . $e->getMessage());
+}
+$clienteFiltroNome = $f['cliente_id'] > 0
+    ? (string) (array_column($clientesFiltro, 'nome', 'id')[$f['cliente_id']] ?? 'Cliente #' . $f['cliente_id'])
+    : '';
+$temFiltro = $f['cliente_id'] > 0 || $f['tipo'] !== '' || $f['search'] !== '' || $f['data_inicio'] !== '' || $f['data_fim'] !== '' || $f['prazo'] !== 'todos' || $f['situacao'] !== '';
 
 $pageTitle = 'Recebíveis';
 require_once 'head.php';
 ?>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/css/tom-select.bootstrap5.min.css">
+<?php
+?>
     <style>
+        .filtro-cliente, .filtro-linha .ts-wrapper { width: 100%; max-width: 380px; }
         /* Faixa de totais da aba: escopo dito no rótulo */
         .rec-totais { display: flex; flex-wrap: wrap; gap: 10px 40px; padding: 12px 16px; background: var(--app-surface-2); border-bottom: 1px solid var(--app-border); }
         .rec-total { display: flex; flex-direction: column; line-height: 1.25; }
@@ -243,6 +266,7 @@ require_once 'head.php';
         .rel { font-size: .78rem; color: var(--app-neutral); white-space: nowrap; }
         .rel.ok { color: var(--app-profit); }
         .rel.bad { color: var(--app-danger); }
+        .rel.quem { display: block; white-space: normal; overflow-wrap: anywhere; }
         .venc-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
         .venc-pill.atraso { background: var(--app-danger-soft); color: var(--app-danger); }
         .venc-pill.soon { background: var(--app-warn-soft); color: var(--app-warn); }
@@ -335,6 +359,24 @@ require_once 'head.php';
                     </div>
                 <?php endif; ?>
                 <div class="filtro-linha">
+                    <label class="rot" for="filtroCliente">Cliente</label>
+                    <div class="opcoes">
+                        <?php if ($f['cliente_id'] > 0): ?>
+                            <a class="filter-chip is-active" href="<?php echo htmlspecialchars(urlRec($f, ['cliente_id' => 0])); ?>" title="Tirar o filtro de cliente">
+                                <?php echo htmlspecialchars($clienteFiltroNome); ?> <i class="bi bi-x-lg"></i>
+                            </a>
+                            <a class="btn btn-link btn-sm" href="visualizar_cliente.php?id=<?php echo $f['cliente_id']; ?>"><i class="bi bi-person"></i> Ver ficha</a>
+                        <?php else: ?>
+                            <select id="filtroCliente" class="form-select form-select-sm filtro-cliente" aria-label="Filtrar por cliente">
+                                <option value="">Todos os clientes</option>
+                                <?php foreach ($clientesFiltro as $c): ?>
+                                    <option value="<?php echo (int) $c['id']; ?>" data-doc="<?php echo htmlspecialchars((string) ($c['documento_principal'] ?? '')); ?>"><?php echo htmlspecialchars($c['nome']); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div class="filtro-linha">
                     <span class="rot">Tipo</span>
                     <div class="opcoes">
                         <?php foreach (['' => 'Todos', 'emprestimo' => 'Empréstimo', 'antecipacao' => 'Antecipação'] as $k => $rot): ?>
@@ -345,7 +387,7 @@ require_once 'head.php';
                 <form class="filtro-linha" method="GET" action="listar_recebiveis.php">
                     <label class="rot" for="busca">Buscar</label>
                     <div class="busca-linha">
-                        <?php foreach (['aba', 'prazo', 'situacao', 'tipo', 'sort', 'dir', 'per_page'] as $k): ?>
+                        <?php foreach (['aba', 'prazo', 'situacao', 'tipo', 'cliente_id', 'sort', 'dir', 'per_page'] as $k): ?>
                             <input type="hidden" name="<?php echo $k; ?>" value="<?php echo htmlspecialchars((string) $f[$k]); ?>">
                         <?php endforeach; ?>
                         <input type="search" class="form-control form-control-sm" id="busca" name="search" value="<?php echo htmlspecialchars($f['search']); ?>" placeholder="Devedor, cedente, nº da operação ou valor">
@@ -515,6 +557,29 @@ require_once 'head.php';
         </div>
     </div>
 
+    <script src="https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/js/tom-select.complete.min.js"></script>
+    <script>
+// Filtro por cliente: escolher aplica na hora (com ou sem a lib de autocompletar).
+(function () {
+    const sel = document.getElementById('filtroCliente');
+    if (!sel) return;
+    if (window.TomSelect) {
+        new TomSelect(sel, {
+            searchField: ['text', 'doc'],
+            maxOptions: null,
+            placeholder: 'Digite o nome ou CPF do cliente',
+            render: { no_results: () => '<div class="no-results">Nenhum cliente encontrado</div>' },
+        });
+    }
+    sel.addEventListener('change', function () {
+        if (!sel.value) return;
+        const url = new URL(window.location.href);
+        url.searchParams.set('cliente_id', sel.value);
+        url.searchParams.delete('page');
+        window.location.href = url.toString();
+    });
+})();
+    </script>
     <script>
 document.addEventListener('DOMContentLoaded', function () {
     const feedback = document.getElementById('status-feedback');

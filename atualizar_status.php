@@ -104,16 +104,18 @@ try {
 
     // Se o status for "Recebido", também atualiza a data_recebimento para a data atual
     if ($new_status === 'Recebido') {
-        $sql = "UPDATE recebiveis SET status = :status, data_recebimento = CURDATE(), valor_recebido = :valor_recebido WHERE id = :id";
+        $sql = "UPDATE recebiveis SET status = :status, data_recebimento = CURDATE(), valor_recebido = :valor_recebido,
+                       baixa_por = 'manual', baixa_usuario_id = :usuario, baixa_em = NOW() WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->bindParam(':status', $new_status, PDO::PARAM_STR);
         $stmt->bindParam(':valor_recebido', $valor_recebido, PDO::PARAM_STR);
+        $stmt->bindValue(':usuario', isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null, isset($_SESSION['user_id']) ? PDO::PARAM_INT : PDO::PARAM_NULL);
         $stmt->bindParam(':id', $recebivel_id, PDO::PARAM_INT);
     } else {
         // Se não for "Recebido", limpa a data_recebimento e o valor_recebido.
         // Voltar para aberto também desfaz uma perda (Recebido mantém data_perda = recuperação).
         $sql = "UPDATE recebiveis SET status = :status, data_recebimento = NULL, valor_recebido = NULL,
-                       data_perda = NULL, motivo_perda = NULL WHERE id = :id";
+                       data_perda = NULL, motivo_perda = NULL, baixa_por = NULL, baixa_usuario_id = NULL, baixa_em = NULL WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->bindParam(':status', $new_status, PDO::PARAM_STR);
         $stmt->bindParam(':id', $recebivel_id, PDO::PARAM_INT);

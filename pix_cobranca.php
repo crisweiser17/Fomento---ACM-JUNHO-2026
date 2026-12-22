@@ -78,7 +78,7 @@ function pix_baixar_recebivel(PDO $pdo, int $id, float $valorPago, string $e2e):
     try {
         $stmt = $pdo->prepare("UPDATE recebiveis
                                   SET status = 'Recebido', data_recebimento = CURDATE(), valor_recebido = ?,
-                                      forma_recebimento = 'Pix', pix_e2e = ?
+                                      forma_recebimento = 'Pix', pix_e2e = ?, baixa_por = 'pix', baixa_em = NOW()
                                 WHERE id = ? AND status IN ($marcas)");
         $stmt->execute(array_merge([$valorPago, $e2e, $id], PIX_STATUS_COBRAVEIS));
         if ($stmt->rowCount() === 0) {
