@@ -104,6 +104,14 @@ if ($preselect_cliente_id !== null) {
         #titulosBody td:nth-child(7) { grid-area: rm; }
         #titulosBody .valor-original::placeholder { color: #adb5bd; }
         #titulosBody .form-control, #titulosBody .form-select { width: 100%; min-width: 0; }
+        /* Empréstimo: sacado é sempre o tomador e o tipo é sempre parcela — só nº, valor, vencimento e dias */
+        .modo-emprestimo #titulosBody { counter-reset: parcela; }
+        .modo-emprestimo .sim-titulos-foot { display: none !important; } /* sem "Adicionar título" nem encontro de contas */
+        .modo-emprestimo #titulosBody tr { counter-increment: parcela; grid-template-columns: 2.5rem minmax(0, 220px) 170px auto;
+            grid-template-areas: "num val dat dias"; justify-content: start; }
+        .modo-emprestimo #titulosBody tr::before { content: counter(parcela) "ª"; grid-area: num; font-weight: 700; color: var(--app-neutral); }
+        .modo-emprestimo #titulosBody td:nth-child(3), .modo-emprestimo #titulosBody td:nth-child(4),
+        .modo-emprestimo #titulosBody td:nth-child(5), .modo-emprestimo #titulosBody td:nth-child(7) { display: none; }
 
         /* Resumo: entregar → você ganha → como chegou nesse valor */
         .sim-ganho { margin: 14px 18px 4px; padding: 12px 14px; border-radius: 10px; background: var(--app-profit-soft); color: var(--app-profit); }
@@ -142,6 +150,7 @@ if ($preselect_cliente_id !== null) {
         }
         @media (max-width: 767.98px) {
             #titulosBody tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px; grid-template-areas: "sac sac rm" "val dat dat" "tipo liq liq" "dias liq liq"; }
+            .modo-emprestimo #titulosBody tr { grid-template-columns: 1.6rem minmax(0, .8fr) minmax(0, 1.2fr); grid-template-areas: "num val dat" "num dias dias"; justify-content: stretch; gap: 4px 8px; }
             .sim-toolbar-acoes, .sim-modo { width: 100%; }
             .sim-modo .btn { flex: 1; }
         }
@@ -432,7 +441,7 @@ if ($preselect_cliente_id !== null) {
                               </tbody>
                           </table>
                       </div>
-                      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 border-top">
+                      <div class="sim-titulos-foot d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 border-top">
                           <button type="button" class="btn btn-outline-success btn-sm" id="addTituloBtn"><i class="bi bi-plus-circle"></i> Adicionar título</button>
                           <button type="button" class="btn btn-sm btn-outline-warning" id="encontroContasBtn" style="display: none;">
                               <i class="bi bi-arrow-left-right"></i> Encontro de contas (recebíveis indiretos)
@@ -1475,6 +1484,7 @@ if ($preselect_cliente_id !== null) {
               // Updates text and visibility
               labelTaxa.textContent = 'Taxa de juros (% ao mês)';
               legendTitulos.textContent = 'Parcelas do empréstimo';
+              document.getElementById('simStep4').classList.add('modo-emprestimo');
               containerCedente.style.display = 'none';
               containerTomador.style.display = 'block';
               colHeaderValorPago.style.display = 'none';
@@ -1512,6 +1522,7 @@ if ($preselect_cliente_id !== null) {
 
               labelTaxa.textContent = 'Taxa de desconto (% ao mês)';
               legendTitulos.textContent = 'Títulos';
+              document.getElementById('simStep4').classList.remove('modo-emprestimo');
               containerCedente.style.display = 'block';
               containerTomador.style.display = 'none';
               colHeaderValorPago.style.display = '';
