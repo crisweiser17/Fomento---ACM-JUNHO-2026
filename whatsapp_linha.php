@@ -1,11 +1,14 @@
 <?php
 // Linha do WhatsApp (Z-API) editável pela tela Configurações > Linha do WhatsApp.
 // Portado de DanilinhoCred painel/paginas/dispositivos/whatsapp_lib.php. O que a tela salva fica em
-// storage/whatsapp_linha.json (fora do git, bloqueado para a web) e passa por cima do config_integracoes.php.
+// ../private_html/whatsapp_linha.json quando existe (Cloudways: o nginx serve .json de public_html direto,
+// sem passar pelo .htaccess) ou storage/whatsapp_linha.json no dev, e passa por cima do config_integracoes.php.
 // Teste: tests/whatsapp_linha_test.php
 require_once __DIR__ . '/whatsapp_helpers.php';
 
-const WHATSAPP_LINHA_ARQUIVO = __DIR__ . '/storage/whatsapp_linha.json';
+define('WHATSAPP_LINHA_ARQUIVO', is_dir(dirname(__DIR__) . '/private_html')
+    ? dirname(__DIR__) . '/private_html/whatsapp_linha.json'
+    : __DIR__ . '/storage/whatsapp_linha.json');
 const WHATSAPP_LINHA_CHAVES = ['zapi_instancia', 'zapi_token', 'zapi_client_token', 'zapi_numero_linha'];
 
 /** O que a tela salvou (só as chaves da linha). */

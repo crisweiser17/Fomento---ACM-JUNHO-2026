@@ -1,6 +1,6 @@
 <?php
 // Lê config_integracoes.php (ignorado no git) por cima dos padrões do .example; por cima de tudo,
-// a linha do WhatsApp salva na tela Configurações > Linha do WhatsApp (storage/whatsapp_linha.json).
+// a linha do WhatsApp salva na tela Configurações > Linha do WhatsApp (ver whatsapp_linha.php).
 
 if (!function_exists('config_integracoes')) {
     function config_integracoes(): array
