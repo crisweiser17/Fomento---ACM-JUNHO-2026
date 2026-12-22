@@ -13,7 +13,9 @@ return [
     'zapi_token' => '',
     'zapi_client_token' => '',
 
-    // Santander Pix (conta LCMX). Certificado = e-CNPJ A1 em storage/certs/ (fora do git).
+    // Santander Pix (conta LCMX). Certificado = e-CNPJ A1 da LCMX, FORA da pasta pública.
+    // Na Cloudways: .../applications/<app>/private_html/santander.pfx (o cache do token fica na mesma pasta).
+    // storage/certs/ (bloqueado por .htaccess) é só para desenvolvimento local.
     'santander_client_id' => '',
     'santander_client_secret' => '',
     'santander_application_key' => '', // vazio = usa o client_id

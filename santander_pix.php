@@ -126,10 +126,11 @@ class SantanderPix
         return $this->erro;
     }
 
-    // Cache do token fora da web (storage/certs é bloqueado) e separado por app.
+    // Cache do token junto do certificado (fora da web) e separado por app.
     private function tokenCacheFile(): string
     {
-        return __DIR__ . '/storage/certs/token_' . md5($this->cfg['client_id']) . '.json';
+        $pasta = $this->cfg['cert_path'] !== '' ? dirname($this->cfg['cert_path']) : __DIR__ . '/storage/certs';
+        return $pasta . '/token_acm_' . md5($this->cfg['client_id']) . '.json';
     }
 
     private function aplicarTLS($ch): void
@@ -201,9 +202,9 @@ class SantanderPix
         return $j['access_token'];
     }
 
-    private function request(string $metodo, string $path, ?array $body = null): array
+    private function request(string $metodo, string $path, ?array $body = null, bool $novaTentativa = true): array
     {
-        $token = $this->obterToken();
+        $token = $this->obterToken(!$novaTentativa);
         if ($token === null) {
             return ['http' => 0, 'json' => null, 'raw' => ''];
         }
@@ -229,6 +230,10 @@ class SantanderPix
         if ($resp === false) {
             $this->erro = 'Falha de conexão/TLS: ' . $cerr;
             return ['http' => 0, 'json' => null, 'raw' => ''];
+        }
+        // client_id compartilhado com o DanilinhoCred: se um token novo derrubar o cacheado, renova 1x.
+        if ($code === 401 && $novaTentativa) {
+            return $this->request($metodo, $path, $body, false);
         }
         return ['http' => $code, 'json' => json_decode($resp, true), 'raw' => $resp];
     }
@@ -260,6 +265,14 @@ class SantanderPix
             $body['devedor'] = [strlen($doc) === 11 ? 'cpf' : 'cnpj' => $doc, 'nome' => mb_substr($nome, 0, 200)];
         }
         return $this->request('PUT', '/cob/' . rawurlencode($txid), $body);
+    }
+
+    /** Revisa o valor de uma cob ATIVA (PATCH, como manda a API Pix do BACEN; PUT só cria). */
+    public function revisarCob(string $txid, float $valor): array
+    {
+        return $this->request('PATCH', '/cob/' . rawurlencode($txid), [
+            'valor' => ['original' => number_format($valor, 2, '.', '')],
+        ]);
     }
 
     // Santander não devolve pixCopiaECola, só `location`: monta o BR Code dinâmico.
@@ -295,6 +308,14 @@ class SantanderPix
                 if ($cec !== '' && abs($valorAtual - $valor) < 0.01) {
                     return array_merge($out, ['ok' => true, 'status' => 'ATIVA', 'pixCopiaECola' => $cec]);
                 }
+                // Mesma cobrança, valor do dia mudou (juros): revisa em vez de recriar.
+                $patch = $this->revisarCob($txid, $valor);
+                $cec = in_array($patch['http'], [200, 201], true) ? $this->copiaECola($patch['json']) : '';
+                if ($cec !== '') {
+                    return array_merge($out, ['ok' => true, 'status' => 'ATIVA', 'pixCopiaECola' => $cec]);
+                }
+                $out['erro'] = 'Revisão da cobrança falhou (HTTP ' . $patch['http'] . '): ' . substr($patch['raw'], 0, 300);
+                return $out;
             }
         }
 

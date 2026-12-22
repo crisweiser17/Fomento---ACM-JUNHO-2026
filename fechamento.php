@@ -23,10 +23,10 @@ require_once 'head.php';
         .totals-row { background-color: #f8f9fa; border-top: 2px solid #dee2e6; }
     </style>
 
-<div class="container mb-5 app-shell-width">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+<div class="container-fluid px-3 px-md-4 mt-4 mb-5 app-shell-width">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
         <h2><i class="bi bi-wallet2"></i> Fechamento Mensal</h2>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
             <select id="mesFiltro" class="form-select w-auto">
                 <?php
                 $meses = ['01'=>'Janeiro','02'=>'Fevereiro','03'=>'Março','04'=>'Abril','05'=>'Maio','06'=>'Junho',
