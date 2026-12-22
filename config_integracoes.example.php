@@ -1,0 +1,35 @@
+<?php
+// Copie para config_integracoes.php (ignorado no git) e preencha.
+// Credenciais reais NUNCA vão para o repositório.
+return [
+    // URL pública do sistema, com barra no fim (usada no link de pagamento Pix).
+    'app_url' => 'https://acm.example.com/',
+
+    // Segredo para assinar o link público do Pix (pix.php?id=..&t=..). Gere com: php -r 'echo bin2hex(random_bytes(32));'
+    'pix_link_secret' => '',
+
+    // WhatsApp (Z-API) — mesma instância do DanilinhoCred.
+    'zapi_instancia' => '',
+    'zapi_token' => '',
+    'zapi_client_token' => '',
+
+    // Liga a cobrança automática de parcelas vencidas (o aviso do dia do vencimento sai sempre).
+    'cobranca_automatica' => false,
+
+    // Santander Pix (conta LCMX). Certificado = e-CNPJ A1 em storage/certs/ (fora do git).
+    'santander_client_id' => '',
+    'santander_client_secret' => '',
+    'santander_application_key' => '', // vazio = usa o client_id
+    'santander_chave_pix' => '',
+    'santander_cert_type' => 'P12',    // P12 (.pfx) ou PEM
+    'santander_cert_path' => __DIR__ . '/storage/certs/santander.pfx',
+    'santander_key_path' => '',        // só para PEM com chave separada
+    'santander_key_pass' => '',
+    'santander_oauth_url' => 'https://trust-pix.santander.com.br/oauth/token?grant_type=client_credentials',
+    'santander_pix_base' => 'https://trust-pix.santander.com.br/api/v1',
+    'santander_cob_expiracao' => 3600,
+    'santander_verify_peer' => true,
+    // Nome/cidade do recebedor no copia-e-cola (aparece no app do banco de quem paga).
+    'pix_nome_recebedor' => 'LCMX LTDA',
+    'pix_cidade_recebedor' => 'PIRACICABA',
+];

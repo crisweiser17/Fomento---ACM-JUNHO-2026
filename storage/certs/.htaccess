@@ -1,0 +1,2 @@
+# Certificados e chaves nunca são servidos pela web.
+Require all denied

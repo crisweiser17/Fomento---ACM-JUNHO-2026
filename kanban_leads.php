@@ -1,6 +1,7 @@
 <?php require_once 'auth_check.php'; ?>
 <?php
 require_once 'db_connection.php';
+require_once 'whatsapp_helpers.php';
 
 $colunas = [
     'novo'             => ['label' => 'Novo lead',         'icon' => 'bi-inbox',          'cor' => '#0a4ea8'],
@@ -172,7 +173,7 @@ require_once 'head.php';
                                 <div class="card-contact"><i class="bi bi-person"></i> <?php echo htmlspecialchars($lead['nome_contato']); ?></div>
                                 <?php if (!empty($lead['telefone'])): ?>
                                     <div class="card-contact">
-                                        <a href="https://wa.me/55<?php echo preg_replace('/\D/', '', $lead['telefone']); ?>" target="_blank" rel="noopener" class="text-decoration-none text-success">
+                                        <a href="<?php echo htmlspecialchars(link_whatsapp($lead['telefone'])); ?>" target="_blank" rel="noopener" class="text-decoration-none text-success">
                                             <i class="bi bi-whatsapp"></i> <?php echo htmlspecialchars(formatTelefoneKb($lead['telefone'])); ?>
                                         </a>
                                     </div>

@@ -1,6 +1,7 @@
 <?php require_once 'auth_check.php'; ?>
 <?php
 require_once 'db_connection.php'; // Conexão $pdo
+require_once 'whatsapp_helpers.php';
 
 $pageTitle = "Visualizar Cliente";
 $cliente = null;
@@ -389,7 +390,7 @@ require_once 'head.php';
                                 <div class="info-label"><i class="bi bi-whatsapp text-success"></i> WhatsApp</div>
                                 <div class="info-value">
                                     <?php if (!empty($cliente['whatsapp'])): ?>
-                                        <a href="https://wa.me/55<?php echo preg_replace('/\D/', '', $cliente['whatsapp']); ?>" target="_blank" rel="noopener noreferrer"><?php echo formatTelefone($cliente['whatsapp']); ?></a>
+                                        <a href="<?php echo htmlspecialchars(link_whatsapp($cliente['whatsapp'])); ?>" target="_blank" rel="noopener noreferrer"><?php echo formatTelefone($cliente['whatsapp']); ?></a>
                                     <?php else: echo '<span class="muted">Não informado</span>'; endif; ?>
                                 </div>
                             </div>
@@ -645,7 +646,7 @@ require_once 'head.php';
                     <?php if (!empty($cliente['whatsapp']) || !empty($cliente['telefone']) || !empty($cliente['email'])): ?>
                     <div class="quick-contacts">
                         <?php if (!empty($cliente['whatsapp'])): ?>
-                            <a class="contact-chip wapp" href="https://wa.me/55<?php echo preg_replace('/\D/', '', $cliente['whatsapp']); ?>" target="_blank" rel="noopener noreferrer">
+                            <a class="contact-chip wapp" href="<?php echo htmlspecialchars(link_whatsapp($cliente['whatsapp'])); ?>" target="_blank" rel="noopener noreferrer">
                                 <i class="bi bi-whatsapp"></i> <?php echo formatTelefone($cliente['whatsapp']); ?>
                             </a>
                         <?php endif; ?>

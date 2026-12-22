@@ -1,6 +1,7 @@
 <?php require_once 'auth_check.php'; ?>
 <?php
 require_once 'db_connection.php';
+require_once 'whatsapp_helpers.php';
 require_once 'ui_helpers.php';
 
 $results_per_page = 25;
@@ -400,7 +401,7 @@ require_once 'head.php';
                                     </td>
                                     <td>
                                         <?php if (!empty($lead['telefone'])): ?>
-                                            <a href="https://wa.me/55<?php echo preg_replace('/\D/', '', $lead['telefone']); ?>" target="_blank" rel="noopener" class="text-decoration-none small">
+                                            <a href="<?php echo htmlspecialchars(link_whatsapp($lead['telefone'])); ?>" target="_blank" rel="noopener" class="text-decoration-none small">
                                                 <i class="bi bi-whatsapp text-success"></i> <?php echo htmlspecialchars(formatTelefone($lead['telefone'])); ?>
                                             </a>
                                         <?php else: ?>

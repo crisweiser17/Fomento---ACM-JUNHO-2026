@@ -5,3 +5,9 @@
 
 # Ignore o arquivo de conexão com o banco (para não sobrescrever em produção)
 db_connection.php
+
+# Credenciais das integrações (Z-API, Santander) e certificados
+config_integracoes.php
+storage/certs/*
+!storage/certs/.htaccess
+.playwright-mcp/

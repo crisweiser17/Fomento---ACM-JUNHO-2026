@@ -61,7 +61,7 @@ if (isset($_GET['id']) && filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT)) {
 
             // Primeiro excluir os dados filhos (sócios), que também têm FK para clientes.
             // Pula tabelas ausentes: nem todo ambiente tem o mesmo schema.
-            foreach (['clientes_socios' => 'cliente_id', 'cedentes_socios' => 'cedente_id'] as $tabelaFilha => $coluna) {
+            foreach (['clientes_socios' => 'cliente_id', 'cedentes_socios' => 'cedente_id', 'clientes_parentes' => 'cliente_id'] as $tabelaFilha => $coluna) {
                 if (!$tabelaExiste($tabelaFilha)) {
                     continue;
                 }

@@ -1,5 +1,6 @@
 <?php require_once 'auth_check.php'; ?><?php
 require_once 'db_connection.php';
+require_once 'whatsapp_helpers.php';
 require_once 'ui_helpers.php';
 
 // --- Configurações de Paginação, Ordenação e Busca ---
@@ -401,7 +402,7 @@ require_once 'head.php';
                                         <div class="contact-stack">
                                             <?php if (!empty($cliente['whatsapp'])): ?>
                                                 <span class="mini-contact">
-                                                    <a href="https://wa.me/55<?php echo preg_replace('/\D/','',$cliente['whatsapp']); ?>" target="_blank" rel="noopener noreferrer">
+                                                    <a href="<?php echo htmlspecialchars(link_whatsapp($cliente['whatsapp'])); ?>" target="_blank" rel="noopener noreferrer">
                                                         <i class="bi bi-whatsapp text-success"></i> <?php echo formatTelefone($cliente['whatsapp']); ?>
                                                     </a>
                                                 </span>

@@ -178,8 +178,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
             INDEX idx_lead (lead_id),
             INDEX idx_data (data_evento),
             FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+
+        // Perdas: parcela sem chance de receber sai da inadimplência e entra como prejuízo.
+        "ALTER TABLE recebiveis MODIFY COLUMN status
+            ENUM('Em Aberto','Recebido','Problema','Compensado','Parcialmente Compensado','Perdido')
+            CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT 'Em Aberto'",
+
+        // Até 3 parentes corresponsáveis por cliente.
+        "CREATE TABLE IF NOT EXISTS clientes_parentes (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            cliente_id INT NOT NULL,
+            nome VARCHAR(255) NOT NULL,
+            relacao VARCHAR(50) DEFAULT NULL,
+            telefone VARCHAR(20) DEFAULT NULL,
+            rede_social VARCHAR(255) DEFAULT NULL,
+            ordem TINYINT NOT NULL DEFAULT 1,
+            INDEX idx_cliente (cliente_id),
+            FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+        // Log dos avisos de cobrança por WhatsApp (auditoria + evita reenvio).
+        "CREATE TABLE IF NOT EXISTS whatsapp_envios (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            recebivel_id INT DEFAULT NULL,
+            telefone VARCHAR(20) NOT NULL,
+            tipo VARCHAR(30) NOT NULL,
+            http_code INT DEFAULT NULL,
+            resposta TEXT DEFAULT NULL,
+            criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_recebivel (recebivel_id),
+            INDEX idx_criado (criado_em)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     ];
+
+    // Perdas, Pix Santander e cobrança automática.
+    // pix_e2e UNIQUE: um mesmo pagamento Pix nunca dá baixa em duas parcelas.
+    $recebiveis_columns = [
+        'data_perda' => 'DATE DEFAULT NULL',
+        'motivo_perda' => 'VARCHAR(255) DEFAULT NULL',
+        'forma_recebimento' => 'VARCHAR(30) DEFAULT NULL',
+        'ref_pix' => 'VARCHAR(35) DEFAULT NULL',
+        'pix_versao' => 'INT NOT NULL DEFAULT 1',
+        'pix_e2e' => 'VARCHAR(64) DEFAULT NULL UNIQUE',
+        'alerta_dia_vencimento' => 'DATE DEFAULT NULL',
+        'data_alerta' => 'DATE DEFAULT NULL',
+        'cobrar_sempre' => 'TINYINT(1) NOT NULL DEFAULT 0',
+    ];
+    foreach ($recebiveis_columns as $column => $definition) {
+        $queries[] = "ALTER TABLE recebiveis ADD COLUMN $column $definition";
+    }
 
     // Schema unificado: cedentes/sacados foram fundidas em `clientes`.
     $tables_to_update = ['clientes'];
@@ -237,6 +285,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
                 // Ignorar erro de coluna duplicada
             } elseif (strpos($msg, '1050') !== false || (strpos($msg, 'Table') !== false && strpos($msg, 'already exists') !== false)) {
                 // Ignorar erro de tabela existente
+            } elseif (strpos($msg, '1061') !== false) {
+                // Ignorar indice ja existente (Duplicate key name)
             } elseif (strpos($msg, '1146') !== false || $code == '42S02') {
                 // Ignorar erro de tabela inexistente (referencias legadas a cedentes/sacados removidas do schema)
             } else {
