@@ -11,7 +11,7 @@ function home_buscar_vencendo(PDO $pdo): array
 {
     $marcas = implode(',', array_fill(0, count(COBRANCA_STATUS_VENCIDOS), '?'));
     $stmt = $pdo->prepare(
-        "SELECT r.id, r.operacao_id, r.data_vencimento, o.tipo_operacao,
+        "SELECT r.id, r.operacao_id, r.sacado_id, r.data_vencimento, o.tipo_operacao,
                 " . SQL_VALOR_ABERTO . " AS valor_aberto,
                 COALESCE(s.empresa, s.nome) AS devedor_nome,
                 COALESCE(c.empresa, c.nome) AS cedente_nome,

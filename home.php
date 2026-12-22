@@ -48,6 +48,12 @@ function homePlural(int $n, string $um, string $varios): string
 {
     return $n . ' ' . ($n === 1 ? $um : $varios);
 }
+/** Nome do cliente com link para a ficha (sem id, só o nome). */
+function homeCliente(int $id, ?string $nome): string
+{
+    $nome = htmlspecialchars($nome ?: '—');
+    return $id > 0 ? '<a href="visualizar_cliente.php?id=' . $id . '">' . $nome . '</a>' : $nome;
+}
 
 $atalhos = [
     ['url' => 'listar_operacoes.php',  'icon' => 'bi-list-ul',     'label' => 'Operações'],
@@ -96,6 +102,8 @@ require_once 'head.php';
         .home-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(7.5rem, auto); gap: 6px 14px; align-items: center; padding: 11px 16px; border-bottom: 1px solid var(--app-border); }
         .home-row:last-child { border-bottom: 0; }
         .home-row .who { font-weight: 600; overflow-wrap: anywhere; }
+        .home-row .who a { color: inherit; text-decoration: none; }
+        .home-row .who a:hover { color: var(--app-info); text-decoration: underline; }
         .home-row .ctx { font-size: .8rem; color: var(--app-neutral); }
         .home-row .ctx a { color: inherit; }
         .home-row .val { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
@@ -181,7 +189,7 @@ require_once 'head.php';
                             <?php $p = $g['linhas'][0]; $ops = home_operacoes_do_grupo($g); ?>
                             <div class="home-row">
                                 <div>
-                                    <div class="who"><?php echo htmlspecialchars($p['devedor_nome'] ?? '—'); ?></div>
+                                    <div class="who"><?php echo homeCliente((int) $g['chave'], $p['devedor_nome'] ?? null); ?></div>
                                     <div class="ctx">
                                         <?php echo homePlural($g['qtd'], 'parcela', 'parcelas'); ?> ·
                                         <?php echo count($ops) > 1 ? 'ops' : 'op'; ?>
@@ -211,7 +219,7 @@ require_once 'head.php';
                     <?php foreach ($semana['linhas'] as $r): ?>
                         <div class="home-row">
                             <div>
-                                <div class="who"><?php echo htmlspecialchars($r['devedor_nome'] ?? '—'); ?></div>
+                                <div class="who"><?php echo homeCliente((int) ($r['sacado_id'] ?? 0), $r['devedor_nome'] ?? null); ?></div>
                                 <div class="ctx">
                                     <?php echo $r['tipo_operacao'] === 'emprestimo' ? 'empréstimo' : 'antecipação' . ($r['cedente_nome'] ? ' de ' . htmlspecialchars($r['cedente_nome']) : ''); ?>
                                     · <a href="detalhes_operacao.php?id=<?php echo (int) $r['operacao_id']; ?>">op <?php echo (int) $r['operacao_id']; ?></a>
