@@ -91,6 +91,10 @@ function recalcularOperacaoPersistida(PDO $pdo, int $operacaoId): array
         // Compensação já acordada continua reduzindo o líquido pago.
         $totalLiquido -= (float) ($operacao['valor_total_compensacao'] ?? 0);
     }
+    // Juros/desconto de parcelas já recebidas (recebiveis_lancar_ajuste_lucro); sem isso, editar apagaria
+    $stmtAjuste = $pdo->prepare("SELECT COALESCE(SUM(ajuste_lucro), 0) FROM recebiveis WHERE operacao_id = :id");
+    $stmtAjuste->execute([':id' => $operacaoId]);
+    $totalLucro += (float) $stmtAjuste->fetchColumn();
 
     $stmtTotais = $pdo->prepare(
         "UPDATE operacoes
