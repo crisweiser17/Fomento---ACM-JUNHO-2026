@@ -176,7 +176,7 @@ if ($operacao && !isset($error_message)) {
                    LEFT JOIN clientes s ON r.sacado_id = s.id
                    LEFT JOIN usuarios u ON u.id = r.baixa_usuario_id
                    WHERE r.operacao_id = :operacao_id
-                   ORDER BY r.data_vencimento ASC";
+                   ORDER BY r.data_vencimento ASC, r.id ASC"; // mesma ordem do nº da parcela (SQL_NUMERO_PARCELA)
         $stmt_rec = $pdo->prepare($sql_rec);
         $stmt_rec->bindParam(':operacao_id', $operacao_id, PDO::PARAM_INT);
         $stmt_rec->execute();
@@ -829,6 +829,7 @@ require_once 'head.php';
                         <thead class="table-light">
                             <tr>
                                 <th class="text-center">ID</th>
+                                <th class="text-center">Parcela</th>
                                 <th class="text-center">Vencimento</th>
                                 <th class="text-center">Sacado (Devedor)</th>
                                 <th class="text-center">Tipo</th>
@@ -842,7 +843,8 @@ require_once 'head.php';
                         </thead>
                         <tbody id="recebiveis-table-body">
                             <?php
-                            foreach ($recebiveis_para_exibir as $r):
+                            $totalParcelas = count($recebiveis_para_exibir);
+                            foreach ($recebiveis_para_exibir as $iParcela => $r):
                             ?>
                                 <?php
                                     // Usando os campos recalculados dinamicamente
@@ -915,6 +917,7 @@ require_once 'head.php';
                                 ?>
                                 <tr id="recebivel-row-<?php echo $r['id']; ?>" class="<?php echo $rowClass; ?>">
                                     <td class="text-center"><?php echo htmlspecialchars($r['id']); ?></td>
+                                    <td class="text-center fw-semibold text-nowrap"><?php echo ($iParcela + 1) . '/' . $totalParcelas; ?></td>
                                     <td class="text-center">
                                         <div class="text-nowrap"><?php echo formatHtmlDate($r['data_vencimento']); ?></div>
                                         <?php
@@ -1034,7 +1037,7 @@ require_once 'head.php';
                         </tbody>
                          <tfoot class="table-group-divider">
                             <tr>
-                                <td colspan="4" class="text-end pe-3"><strong>Totais:</strong></td>
+                                <td colspan="5" class="text-end pe-3"><strong>Totais:</strong></td>
                                 <td class="text-end"><strong><?php echo formatHtmlCurrency($totalOriginalCalculado); ?></strong></td>
                                 <td class="text-end text-muted"><strong><?php echo formatHtmlCurrency($totalLiquidoPagoCalculado); ?></strong></td>
                                 <td class="text-end <?php echo $totalRecebidoCalculado > 0 ? 'text-success' : 'text-muted'; ?>"><strong><?php echo formatHtmlCurrency($totalRecebidoCalculado); ?></strong></td>
@@ -1261,20 +1264,23 @@ require_once 'head.php';
                                         <input type="hidden" name="natureza" value="<?php echo $isEmprestimo ? 'EMPRESTIMO' : 'DESCONTO'; ?>">
                                     </div>
                                     <div class="col-md-6">
-                                        <label class="form-label fw-bold">Porte do Cliente (Cedente)</label>
-                                        <?php 
-                                            // Buscar porte atual do cedente se possível, para pré-selecionar
+                                        <?php
+                                            // Quem assina: no empréstimo é o tomador (devedor das parcelas); na antecipação, o cedente.
                                             $porteAtual = '';
-                                            if ($operacao['cedente_id']) {
+                                            $devedorContratoId = $isEmprestimo ? (int) ($recebiveis_para_exibir[0]['sacado_id'] ?? 0) : (int) $operacao['cedente_id'];
+                                            if ($devedorContratoId) {
                                                 try {
-                                                    $stmt_ced = $pdo->prepare("SELECT porte FROM clientes WHERE id = ?");
-                                                    $stmt_ced->execute([$operacao['cedente_id']]);
-                                                    $porteAtual = $stmt_ced->fetchColumn();
+                                                    $stmt_ced = $pdo->prepare("SELECT porte, tipo_pessoa FROM clientes WHERE id = ?");
+                                                    $stmt_ced->execute([$devedorContratoId]);
+                                                    $devContrato = $stmt_ced->fetch(PDO::FETCH_ASSOC) ?: [];
+                                                    $porteAtual = ($devContrato['tipo_pessoa'] ?? '') === 'FISICA' ? 'PF' : (string) ($devContrato['porte'] ?? '');
                                                 } catch (Exception $e) {}
                                             }
                                         ?>
+                                        <label class="form-label fw-bold" for="modalPorteCliente"><?php echo $isEmprestimo ? 'Tomador' : 'Porte do Cliente (Cedente)'; ?></label>
                                         <select class="form-select" name="porte_cliente" id="modalPorteCliente" required>
                                             <option value="">Selecione...</option>
+                                            <option value="PF" <?php echo $porteAtual === 'PF' ? 'selected' : ''; ?>>Pessoa física</option>
                                             <option value="MEI" <?php echo $porteAtual === 'MEI' ? 'selected' : ''; ?>>MEI → até R$ 81 mil</option>
                                             <option value="ME" <?php echo $porteAtual === 'ME' ? 'selected' : ''; ?>>ME → até R$ 360 mil</option>
                                             <option value="EPP" <?php echo $porteAtual === 'EPP' ? 'selected' : ''; ?>>EPP → até R$ 4,8 milhões</option>
