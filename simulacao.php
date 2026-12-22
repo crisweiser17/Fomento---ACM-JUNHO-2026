@@ -64,6 +64,7 @@ if ($preselect_cliente_id !== null) {
     <title>Nova simulação</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/css/tom-select.bootstrap5.min.css">
     <link rel="stylesheet" href="theme.css">
     <?php $styleCssVersion = file_exists(__DIR__ . '/style.css') ? (string) filemtime(__DIR__ . '/style.css') : 'missing'; ?>
     <link rel="stylesheet" href="style.css?v=<?php echo rawurlencode($styleCssVersion); ?>">
@@ -229,7 +230,7 @@ if ($preselect_cliente_id !== null) {
                               <select id="tomador" name="tomador_id" class="form-select">
                                   <option value="" <?php echo $preselect_cliente_id === null ? 'selected' : ''; ?>>Selecione o tomador</option>
                                   <?php foreach ($sacados as $sacado): ?>
-                                      <option value="<?php echo htmlspecialchars($sacado['id']); ?>" <?php echo ((int)$sacado['id'] === $preselect_cliente_id) ? 'selected' : ''; ?>><?php echo htmlspecialchars($sacado['nome']); ?></option>
+                                      <option value="<?php echo htmlspecialchars($sacado['id']); ?>" data-doc="<?php echo htmlspecialchars((string) ($sacado['documento_principal'] ?? '')); ?>" <?php echo ((int)$sacado['id'] === $preselect_cliente_id) ? 'selected' : ''; ?>><?php echo htmlspecialchars($sacado['nome']); ?></option>
                                   <?php endforeach; ?>
                                   <?php if (empty($sacados) && $erro_sacados): ?>
                                       <option value="" disabled><?php echo htmlspecialchars($erro_sacados); ?></option>
@@ -759,6 +760,20 @@ if ($preselect_cliente_id !== null) {
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/js/tom-select.complete.min.js"></script>
+  <script>
+      // Tomador vira busca com autocompletar (nome ou CPF). O <select> original segue valendo:
+      // .value e o evento change continuam iguais para o resto da tela. Sem a lib, fica o select comum.
+      if (window.TomSelect) {
+          new TomSelect('#tomador', {
+              searchField: ['text', 'doc'],
+              maxOptions: null,
+              dropdownParent: 'body', // o cartão tem overflow:hidden e cortaria a lista
+              placeholder: 'Digite o nome ou CPF',
+              render: { no_results: () => '<div class="no-results">Nenhum cliente encontrado</div>' },
+          });
+      }
+  </script>
   <?php $financeMathVersion = file_exists(__DIR__ . '/financeMath.js') ? (string) filemtime(__DIR__ . '/financeMath.js') : 'missing'; ?>
   <script>
       window.__financeMathLoadFailed = false;
@@ -2250,10 +2265,10 @@ if ($preselect_cliente_id !== null) {
               if (!currentTomadorId) { 
                   registerFeedback.textContent = 'Erro: Selecione o Tomador de Empréstimo (Sacado) para registrar.'; 
                   registerFeedback.className = 'mt-2 alert alert-danger p-1 text-center'; 
-                  document.getElementById('tomador').classList.add('is-invalid'); 
+                  document.getElementById('tomador').classList.add('is-invalid'); document.getElementById('tomador').tomselect?.wrapper.classList.add('is-invalid'); 
                   return; 
               } else {
-                  document.getElementById('tomador').classList.remove('is-invalid');
+                  document.getElementById('tomador').classList.remove('is-invalid'); document.getElementById('tomador').tomselect?.wrapper.classList.remove('is-invalid');
                   lastInputDataForRegister.tomador_id = currentTomadorId;
                   
                   // Garantir que todos os títulos no payload de registro tenham o sacado preenchido

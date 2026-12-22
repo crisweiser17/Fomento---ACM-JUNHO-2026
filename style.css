@@ -435,3 +435,8 @@ body.sim-page-body .container-fluid {
 @media (max-width: 1199.98px) {
     .sim-summary-panel { position: static; margin-top: 8px; }
 }
+
+/* Busca com autocompletar (Tom Select): nome escolhido e cursor na mesma linha, sem o campo crescer. */
+.ts-wrapper.single .ts-control { flex-wrap: nowrap; }
+.ts-wrapper.single .ts-control > .item { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-wrapper.single .ts-control > input { min-width: 1rem; }
