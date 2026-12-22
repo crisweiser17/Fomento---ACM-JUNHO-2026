@@ -2,6 +2,7 @@
 session_start();
 require_once 'db_connection.php';
 require_once 'funcoes_perda.php';
+require_once 'recebiveis_dados.php'; // pagamentos parciais no caixa por data
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -53,6 +54,27 @@ function resolverPeriodo(string $period): ?array {
         default:
             return null;
     }
+}
+
+/**
+ * Soma às métricas por tipo (amortizado, lucro_realizado) os pagamentos parciais do período, que entram
+ * na data em que entraram. Devolve linhas novas; tipo sem linha ganha uma zerada.
+ */
+function somarParciais(array $linhas, array $parciais): array
+{
+    $porTipo = [];
+    foreach ($linhas as $l) {
+        $porTipo[$l['tipo_operacao']] = $l;
+    }
+    foreach ($parciais as $p) {
+        $l = $porTipo[$p['tipo_operacao']] ?? ['tipo_operacao' => $p['tipo_operacao'], 'capital_adiantado' => 0, 'amortizado' => 0,
+            'lucro_realizado' => 0, 'inadimplencia_face' => 0, 'inadimplencia_capital' => 0, 'lucro_projetado' => 0];
+        $porTipo[$p['tipo_operacao']] = array_merge($l, [
+            'amortizado' => (float) $l['amortizado'] + (float) $p['capital'],
+            'lucro_realizado' => (float) $l['lucro_realizado'] + (float) $p['recebido'] - (float) $p['capital'],
+        ]);
+    }
+    return array_values($porTipo);
 }
 
 try {
@@ -149,18 +171,18 @@ try {
             o.tipo_operacao,
             SUM(CASE WHEN $capitalFilter THEN r.valor_liquido_calc ELSE 0 END) as capital_adiantado,
             SUM(CASE
-                WHEN ($recebFilter) AND r.status IN ('Recebido', 'Compensado') THEN r.valor_liquido_calc
+                WHEN ($recebFilter) AND r.status IN ('Recebido', 'Compensado') THEN " . SQL_CAPITAL_QUITACAO . "
                 WHEN ($recebFilter) AND r.status = 'Parcialmente Compensado' AND r.valor_original > 0
                     THEN r.valor_liquido_calc * (COALESCE(r.valor_recebido, 0) / r.valor_original)
                 ELSE 0
             END) as amortizado,
             SUM(CASE
-                WHEN ($recebFilter) AND r.status IN ('Recebido', 'Compensado') THEN (COALESCE(r.valor_recebido, r.valor_original) - r.valor_liquido_calc)
+                WHEN ($recebFilter) AND r.status IN ('Recebido', 'Compensado') THEN (" . SQL_RECEBIDO_QUITACAO . " - " . SQL_CAPITAL_QUITACAO . ")
                 WHEN ($recebFilter) AND r.status = 'Parcialmente Compensado' AND r.valor_original > 0
                     THEN COALESCE(r.valor_recebido, 0) - (r.valor_liquido_calc * (COALESCE(r.valor_recebido, 0) / r.valor_original))
                 ELSE 0
             END) as lucro_realizado,
-            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN r.valor_original ELSE 0 END) as inadimplencia_face,
+            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as inadimplencia_face,
             SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN r.valor_liquido_calc ELSE 0 END) as inadimplencia_capital,
             SUM(CASE WHEN r.status = 'Em Aberto' AND r.data_vencimento >= CURDATE() THEN (r.valor_original - r.valor_liquido_calc) ELSE 0 END) as lucro_projetado
         FROM recebiveis r
@@ -170,7 +192,8 @@ try {
 
     $stmtMetrics = $pdo->prepare($sqlMetrics);
     $stmtMetrics->execute($rangePeriod === null ? [] : $params($rangePeriod));
-    $metrics = $stmtMetrics->fetchAll(PDO::FETCH_ASSOC);
+    $metrics = somarParciais($stmtMetrics->fetchAll(PDO::FETCH_ASSOC),
+        recebiveis_parciais_periodo($pdo, $rangePeriod['ini'] ?? null, $rangePeriod['fim'] ?? null));
 
     // 1.b. Métricas do período anterior (para trend)
     $dashboardData['previous'] = [
@@ -184,7 +207,7 @@ try {
             'ini' => $rangePeriod['prev_ini'],
             'fim' => $rangePeriod['prev_fim'],
         ]));
-        foreach ($stmtPrev->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        foreach (somarParciais($stmtPrev->fetchAll(PDO::FETCH_ASSOC), recebiveis_parciais_periodo($pdo, $rangePeriod['prev_ini'], $rangePeriod['prev_fim'])) as $row) {
             $tipo = strtolower($row['tipo_operacao']);
             if (isset($dashboardData['previous'][$tipo])) {
                 $dashboardData['previous'][$tipo]['capital_adiantado'] = (float) $row['capital_adiantado'];
@@ -227,7 +250,7 @@ try {
 
     $stmtPerdas = $pdo->prepare("
         SELECT o.tipo_operacao,
-               COALESCE(SUM(r.valor_original), 0) AS perdas,
+               COALESCE(SUM((r.valor_original - r.valor_pago_parcial)), 0) AS perdas,
                COALESCE(SUM(" . SQL_CAPITAL_RECEBIVEL . "), 0) AS perdas_capital
           FROM recebiveis r
           JOIN operacoes o ON r.operacao_id = o.id
@@ -236,7 +259,7 @@ try {
     ");
     $stmtPerdas->execute($periodoParams);
     $stmtRecup = $pdo->prepare("
-        SELECT o.tipo_operacao, COALESCE(SUM(COALESCE(r.valor_recebido, r.valor_original)), 0) AS recuperado
+        SELECT o.tipo_operacao, COALESCE(SUM(" . SQL_RECEBIDO_QUITACAO . "), 0) AS recuperado
           FROM recebiveis r
           JOIN operacoes o ON r.operacao_id = o.id
          WHERE r.status = 'Recebido' AND r.data_perda IS NOT NULL AND $recupFiltro
@@ -265,8 +288,8 @@ try {
     $sqlTopTomadores = "
         SELECT 
             COALESCE(s.empresa, s.nome) as nome,
-            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') THEN r.valor_original ELSE 0 END) as valor_em_aberto,
-            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN r.valor_original ELSE 0 END) as valor_vencido
+            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as valor_em_aberto,
+            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as valor_vencido
         FROM recebiveis r
         JOIN operacoes o ON r.operacao_id = o.id
         JOIN clientes s ON r.sacado_id = s.id
@@ -283,8 +306,8 @@ try {
     $sqlTopCedentesAnt = "
         SELECT 
             COALESCE(c.empresa, c.nome) as nome,
-            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') THEN r.valor_original ELSE 0 END) as valor_em_aberto,
-            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN r.valor_original ELSE 0 END) as valor_vencido
+            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as valor_em_aberto,
+            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as valor_vencido
         FROM recebiveis r
         JOIN operacoes o ON r.operacao_id = o.id
         JOIN clientes c ON o.cedente_id = c.id
@@ -301,8 +324,8 @@ try {
     $sqlTopSacados = "
         SELECT 
             COALESCE(s.empresa, s.nome) as nome,
-            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') THEN r.valor_original ELSE 0 END) as valor_em_aberto,
-            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN r.valor_original ELSE 0 END) as valor_vencido
+            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as valor_em_aberto,
+            SUM(CASE WHEN r.status IN ('Problema', 'Em Aberto') AND r.data_vencimento < CURDATE() THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as valor_vencido
         FROM recebiveis r
         JOIN operacoes o ON r.operacao_id = o.id
         JOIN clientes s ON r.sacado_id = s.id
@@ -322,7 +345,7 @@ try {
             DATE_FORMAT(r.data_recebimento, '%Y-%m') as mes,
             o.tipo_operacao,
             SUM(CASE
-                WHEN r.status IN ('Recebido', 'Compensado') THEN (COALESCE(r.valor_recebido, r.valor_original) - r.valor_liquido_calc)
+                WHEN r.status IN ('Recebido', 'Compensado') THEN (" . SQL_RECEBIDO_QUITACAO . " - " . SQL_CAPITAL_QUITACAO . ")
                 WHEN r.status = 'Parcialmente Compensado' AND r.valor_original > 0
                     THEN COALESCE(r.valor_recebido, 0) - (r.valor_liquido_calc * (COALESCE(r.valor_recebido, 0) / r.valor_original))
                 ELSE 0
@@ -336,6 +359,10 @@ try {
     ";
     $stmtLucro12m = $pdo->query($sqlLucro12m);
     $lucro12mData = $stmtLucro12m->fetchAll(PDO::FETCH_ASSOC);
+    // Pagamentos parciais: lucro na proporção, no mês em que entraram
+    foreach (recebiveis_parciais_periodo($pdo, date('Y-m-d', strtotime('-12 months')), date('Y-m-d'), true) as $pp) {
+        $lucro12mData[] = ['mes' => $pp['mes'], 'tipo_operacao' => $pp['tipo_operacao'], 'lucro' => (float) $pp['recebido'] - (float) $pp['capital']];
+    }
 
     // Estruturar dados do gráfico
     $mesesMap = [];
@@ -349,7 +376,7 @@ try {
         $mes = $row['mes'];
         $tipo = strtolower($row['tipo_operacao']);
         if (isset($mesesMap[$mes])) {
-            $mesesMap[$mes][$tipo] = (float) $row['lucro'];
+            $mesesMap[$mes][$tipo] = ($mesesMap[$mes][$tipo] ?? 0) + (float) $row['lucro'];
         }
     }
 
@@ -372,7 +399,7 @@ try {
         SELECT 
             DATE_FORMAT(r.data_vencimento, '%Y-%m') as mes,
             o.tipo_operacao,
-            SUM(r.valor_original) as valor_projetado
+            SUM((r.valor_original - r.valor_pago_parcial)) as valor_projetado
         FROM recebiveis r
         JOIN operacoes o ON r.operacao_id = o.id
         WHERE r.status = 'Em Aberto' 
@@ -417,7 +444,7 @@ try {
         SELECT
             r.id,
             r.data_vencimento,
-            r.valor_original,
+            (r.valor_original - r.valor_pago_parcial) AS valor_original,
             DATEDIFF(CURDATE(), r.data_vencimento) as dias_atraso,
             o.tipo_operacao,
             o.id as operacao_id,
@@ -455,10 +482,10 @@ try {
     // 7. Aging de Inadimplência - Escada padrão (1-30 / 31-60 / 61-90 / 90+)
     $sqlAging = "
         SELECT
-            SUM(CASE WHEN DATEDIFF(CURDATE(), r.data_vencimento) BETWEEN 1 AND 30 THEN r.valor_original ELSE 0 END) as ate_30_dias,
-            SUM(CASE WHEN DATEDIFF(CURDATE(), r.data_vencimento) BETWEEN 31 AND 60 THEN r.valor_original ELSE 0 END) as de_31_a_60_dias,
-            SUM(CASE WHEN DATEDIFF(CURDATE(), r.data_vencimento) BETWEEN 61 AND 90 THEN r.valor_original ELSE 0 END) as de_61_a_90_dias,
-            SUM(CASE WHEN DATEDIFF(CURDATE(), r.data_vencimento) > 90 THEN r.valor_original ELSE 0 END) as mais_de_90_dias
+            SUM(CASE WHEN DATEDIFF(CURDATE(), r.data_vencimento) BETWEEN 1 AND 30 THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as ate_30_dias,
+            SUM(CASE WHEN DATEDIFF(CURDATE(), r.data_vencimento) BETWEEN 31 AND 60 THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as de_31_a_60_dias,
+            SUM(CASE WHEN DATEDIFF(CURDATE(), r.data_vencimento) BETWEEN 61 AND 90 THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as de_61_a_90_dias,
+            SUM(CASE WHEN DATEDIFF(CURDATE(), r.data_vencimento) > 90 THEN (r.valor_original - r.valor_pago_parcial) ELSE 0 END) as mais_de_90_dias
         FROM recebiveis r
         WHERE r.status IN ('Em Aberto', 'Problema') AND r.data_vencimento < CURDATE()
     ";

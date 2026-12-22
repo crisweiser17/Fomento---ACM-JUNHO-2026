@@ -80,7 +80,7 @@ $recebiveisVencendo = [];
 try {
     // Busca recebíveis com vencimento hoje e status "Em Aberto" (ou outro status relevante)
     // Junta com operacoes e sacados para obter os detalhes
-    $sql = "SELECT r.id as recebivel_id, r.operacao_id, r.valor_original,
+    $sql = "SELECT r.id as recebivel_id, r.operacao_id, (r.valor_original - r.valor_pago_parcial) AS valor_original,
                    o.data_operacao,
                    s.empresa as cedente_nome, s.telefone as sacado_telefone
             FROM recebiveis r

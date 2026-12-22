@@ -30,7 +30,7 @@ const OPERACOES_PILL = [
 function operacoes_buscar(PDO $pdo, string $hoje): array
 {
     $abertos = "'" . implode("','", COBRANCA_STATUS_VENCIDOS) . "'";
-    $restante = '(r.valor_original - COALESCE(r.valor_recebido, 0))';
+    $restante = '(r.valor_original - r.valor_pago_parcial - COALESCE(r.valor_recebido, 0))'; // menos pagamentos parciais
     $stmt = $pdo->prepare(
         "SELECT o.id, o.cedente_id, o.tipo_operacao, o.data_operacao, o.taxa_mensal,
                 o.total_original_calc, o.total_liquido_pago_calc, o.total_lucro_liquido_calc,

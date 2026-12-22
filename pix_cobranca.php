@@ -71,13 +71,14 @@ function pix_buscar_recebivel(PDO $pdo, int $id): ?array
  * Dá baixa pelo Pix. UPDATE condicional = claim atômico (cron, página e tela concorrentes:
  * só um vence) e pix_e2e UNIQUE impede um pagamento quitar duas parcelas.
  * Juros cobrados no Pix entram no lucro da operação, igual à baixa manual (atualizar_status.php).
+ * O Pix cobra o saldo; valor_recebido soma os pagamentos parciais de antes (total pago na parcela).
  */
 function pix_baixar_recebivel(PDO $pdo, int $id, float $valorPago, string $e2e): bool
 {
     $marcas = implode(',', array_fill(0, count(PIX_STATUS_COBRAVEIS), '?'));
     try {
         $stmt = $pdo->prepare("UPDATE recebiveis
-                                  SET status = 'Recebido', data_recebimento = CURDATE(), valor_recebido = ?,
+                                  SET status = 'Recebido', data_recebimento = CURDATE(), valor_recebido = ? + valor_pago_parcial,
                                       forma_recebimento = 'Pix', pix_e2e = ?, baixa_por = 'pix', baixa_em = NOW()
                                 WHERE id = ? AND status IN ($marcas)");
         $stmt->execute(array_merge([$valorPago, $e2e, $id], PIX_STATUS_COBRAVEIS));
@@ -128,7 +129,7 @@ function pix_cobranca_recebivel(PDO $pdo, int $id): array
         return array_merge($out, ['ok' => true, 'pago' => $r['status'] === 'Recebido', 'erro' => $r['status'] === 'Recebido' ? '' : 'Esta parcela não está em aberto.']);
     }
 
-    $valor = pix_valor_a_cobrar((float) $r['valor_original'], (string) $r['data_vencimento']);
+    $valor = pix_valor_a_cobrar((float) $r['valor_original'] - (float) $r['valor_pago_parcial'], (string) $r['data_vencimento']); // saldo
     $out['valor'] = $valor;
     $c = config_integracoes();
     $cfg = santander_pix_config();

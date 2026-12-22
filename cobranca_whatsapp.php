@@ -47,7 +47,8 @@ if ($recebivelId > 0) {
     $mensagem = mensagem_cobranca_parcela([
         'nome' => $r['devedor_nome'], 'empresa' => nome_empresa_config(),
         'numero' => $r['numero_parcela'], 'total' => $r['total_parcelas'], 'vencimento' => $r['data_vencimento'],
-        'valor_original' => (float) $r['valor_original'], 'valor_atual' => $pix['valor'] ?: (float) $r['valor_original'],
+        // saldo: contrato menos pagamentos parciais
+        'valor_original' => (float) $r['valor_original'] - (float) $r['valor_pago_parcial'], 'valor_atual' => $pix['valor'] ?: (float) $r['valor_original'] - (float) $r['valor_pago_parcial'],
         'copia_cola' => $pix['copia_cola'], 'link' => pix_link_publico($recebivelId),
     ]);
     cobranca_registrar($pdo, [$recebivelId], $telefone);

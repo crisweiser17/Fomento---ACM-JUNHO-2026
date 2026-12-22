@@ -38,7 +38,7 @@ fprintf($output, "\xEF\xBB\xBF"); // BOM: o Excel abre os acentos certo
 fputcsv($output, RECEBIVEIS_PLANILHA_COLUNAS, ';', '"', '');
 foreach ($recebiveis as $r) {
     $atrasada = $r['data_vencimento'] < $hoje;
-    $r['valor_atual'] = $atrasada ? calcularValorCorrigido((float) $r['valor_original'], $r['data_vencimento'])['valor_corrigido'] : $r['valor_original'];
+    $r['valor_atual'] = $atrasada ? calcularValorCorrigido(recebiveis_saldo($r), $r['data_vencimento'])['valor_corrigido'] : recebiveis_saldo($r);
     fputcsv($output, recebiveis_linha_planilha($r, $hoje), ';', '"', '');
 }
 fclose($output);

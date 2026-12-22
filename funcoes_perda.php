@@ -6,7 +6,9 @@
 const PERDA_MOTIVOS = ['Óbito', 'Desaparecido / sem contato', 'Cobrança judicial', 'Empresa fechou / falência', 'Acordo / renegociação', 'Outro'];
 // Capital adiantado de uma parcela (precisa de JOIN operacoes o). Recebíveis antigos e de
 // empréstimo não têm valor_liquido_calc: rateia o líquido da operação pelo valor de face.
-const SQL_CAPITAL_RECEBIVEL = "COALESCE(r.valor_liquido_calc, r.valor_original * o.total_liquido_pago_calc / NULLIF(o.total_original_calc, 0), r.valor_original)";
+// Só usado em parcela aberta/perdida: desconta a parte do capital que voltou em pagamentos parciais.
+const SQL_CAPITAL_RECEBIVEL = "(COALESCE(r.valor_liquido_calc, r.valor_original * o.total_liquido_pago_calc / NULLIF(o.total_original_calc, 0), r.valor_original)
+    * (1 - r.valor_pago_parcial / GREATEST(r.valor_original, 0.01)))";
 
 // Status que ainda podem virar perda (o que está em aberto de alguma forma).
 const PERDA_STATUS_ABERTOS = ['Em Aberto', 'Problema', 'Parcialmente Compensado'];

@@ -36,11 +36,13 @@ try {
     $abas = array_map('intval', $stmt->fetch(PDO::FETCH_ASSOC) ?: []) + $abas;
 
     // Totais da aba inteira (não só da página), com juros de hoje nas atrasadas
-    $stmt = $pdo->prepare("SELECT r.status, r.data_vencimento, r.valor_original, r.valor_recebido $fromSql $whereSql");
+    $stmt = $pdo->prepare("SELECT r.status, r.data_vencimento, r.valor_original, r.valor_pago_parcial, r.valor_recebido $fromSql $whereSql");
     $stmt->execute($params);
     $linhasAba = $stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($linhasAba as &$l) {
         $atrasada = recebiveis_aberto($l['status']) && $l['data_vencimento'] < $hoje;
+        // aberta/perdida conta o saldo (pagamento parcial já entrou); recebida soma valor_recebido
+        $l['valor_original'] = $l['status'] === 'Perdido' ? (float) $l['valor_original'] - (float) $l['valor_pago_parcial'] : recebiveis_saldo($l);
         $l['valor_atual'] = $atrasada ? calcularValorCorrigido($l['valor_original'], $l['data_vencimento'])['valor_corrigido'] : $l['valor_original'];
     }
     unset($l);
@@ -127,10 +129,17 @@ function valorHtml(array $r, string $hoje): array
 {
     $face = (float) $r['valor_original'];
     $st = $r['status_real'];
+    $pago = recebiveis_aberto($st) ? (float) ($r['valor_pago_parcial'] ?? 0) : 0.0;
+    $parcial = $pago > 0 ? '<div class="v-sub">' . brl($pago) . ' pago de ' . brl($face) . '</div>' : '';
+    $face = recebiveis_saldo($r);
     if (recebiveis_aberto($st) && $r['data_vencimento'] < $hoje) {
         $c = calcularValorCorrigido($face, $r['data_vencimento']);
         $tip = 'Juros ' . brl($c['valor_juros']) . ' + multa ' . brl($c['valor_multa']) . ' por ' . $c['dias_atraso'] . ' dias de atraso';
-        return ['<div class="v-main bad" title="' . $tip . '">' . brl($c['valor_corrigido']) . '</div><div class="v-sub">face ' . brl($face) . '</div>', $c['valor_corrigido']];
+        $sub = $c['valor_corrigido'] > $face + 0.004 ? '<div class="v-sub">' . ($pago > 0 ? 'saldo ' : 'face ') . brl($face) . '</div>' : '';
+        return ['<div class="v-main bad" title="' . $tip . '">' . brl($c['valor_corrigido']) . '</div>' . $sub . $parcial, $c['valor_corrigido']];
+    }
+    if ($parcial !== '' && $st !== 'Parcialmente Compensado') {
+        return ['<div class="v-main">' . brl($face) . '</div>' . $parcial, $face];
     }
     $recebido = is_numeric($r['valor_recebido'] ?? null) ? (float) $r['valor_recebido'] : null;
     if ($st === 'Recebido' && $recebido !== null && abs($recebido - $face) > 0.01) {
@@ -169,7 +178,7 @@ function acoesHtml(array $r, float $valorReceber, string $hoje): string
     $id = (int) $r['id'];
     $st = $r['status_real'];
     $aberto = recebiveis_aberto($st);
-    $receber = 'class="dropdown-item update-status-btn" data-id="' . $id . '" data-status="Recebido" data-valor-original="' . (float) $r['valor_original'] . '" data-valor-corrigido="' . $valorReceber . '"';
+    $receber = 'class="dropdown-item update-status-btn" data-id="' . $id . '" data-status="Recebido" data-valor-original="' . recebiveis_saldo($r) . '" data-valor-corrigido="' . $valorReceber . '"';
     $itens = [];
     if ($st === 'Em Aberto' || $st === 'Parcialmente Compensado') {
         $itens[] = '<button type="button" class="dropdown-item update-status-btn" data-id="' . $id . '" data-status="Problema"><i class="bi bi-exclamation-triangle"></i> Marcar com problema</button>';
@@ -178,7 +187,7 @@ function acoesHtml(array $r, float $valorReceber, string $hoje): string
         $itens[] = '<button type="button" class="dropdown-item update-status-btn" data-id="' . $id . '" data-status="Em Aberto"><i class="bi bi-arrow-counterclockwise"></i> Tirar o problema</button>';
     }
     if ($aberto && $r['data_vencimento'] < $hoje) {
-        $desc = 'Parcela #' . $id . ' · ' . ($r['sacado_nome'] ?? '') . ' · ' . brl($r['valor_original']) . ' · venc. ' . dataBr($r['data_vencimento']);
+        $desc = 'Parcela #' . $id . ' · ' . ($r['sacado_nome'] ?? '') . ' · ' . brl(recebiveis_saldo($r)) . ' · venc. ' . dataBr($r['data_vencimento']);
         $itens[] = '<button type="button" class="dropdown-item text-danger" data-perda-recebivel="' . $id . '" data-perda-descricao="' . htmlspecialchars($desc) . '"><i class="bi bi-x-octagon"></i> Marcar como perda</button>';
     }
     if ($st === 'Recebido') {
@@ -536,7 +545,7 @@ require_once 'head.php';
                 <div class="modal-body">
                     <input type="hidden" id="modal_recebivel_id">
                     <div class="mb-3">
-                        <label class="form-label-strong" for="modal_valor_original">Valor de face</label>
+                        <label class="form-label-strong" for="modal_valor_original">Valor da parcela em aberto</label>
                         <input type="text" class="form-control" id="modal_valor_original" readonly disabled>
                     </div>
                     <div class="mb-3" id="div_valor_corrigido">
@@ -557,6 +566,17 @@ require_once 'head.php';
                         </div>
                     </div>
                     <div class="form-text" id="modal_diferenca" aria-live="polite"></div>
+                    <fieldset class="mt-2" id="modal_resto" hidden>
+                        <legend class="visually-hidden">O que fazer com o resto</legend>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="modal_resto_tipo" id="modal_resto_parcial" value="parcial" checked>
+                            <label class="form-check-label" for="modal_resto_parcial">Pagou só uma parte: <strong class="js-resto"></strong> continua em aberto nesta parcela</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="modal_resto_tipo" id="modal_resto_desconto" value="desconto">
+                            <label class="form-check-label" for="modal_resto_desconto">Quitar a parcela dando <span class="js-resto"></span> de desconto (sai do lucro)</label>
+                        </div>
+                    </fieldset>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
@@ -602,11 +622,12 @@ document.addEventListener('DOMContentLoaded', function () {
         feedback.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
-    function atualizar(id, status, valor, data) {
+    function atualizar(id, status, valor, data, diferenca) {
         const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
         let body = 'id=' + encodeURIComponent(id) + '&status=' + encodeURIComponent(status) + '&csrf_token=' + encodeURIComponent(csrf);
         if (valor !== undefined && valor !== null) body += '&valor_recebido=' + encodeURIComponent(valor);
         if (data) body += '&data_recebimento=' + encodeURIComponent(data);
+        if (diferenca) body += '&diferenca=' + encodeURIComponent(diferenca);
         return fetch('atualizar_status.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
@@ -628,12 +649,18 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const NOMES = { 'Recebido': 'recebida', 'Em Aberto': 'de volta em aberto', 'Problema': 'com problema' };
     // Mostra quanto o valor digitado passa (ou fica abaixo) da parcela e o que isso faz no lucro.
+    // Abaixo da parcela em aberto: escolha entre deixar o resto em aberto (padrão) ou dar desconto.
+    const resto = document.getElementById('modal_resto');
     function mostrarDiferenca() {
         const dif = (parseFloat(document.getElementById('modal_valor_recebido').value) || 0) - parseFloat(modalEl.dataset.face || 0);
+        const escolhe = dif < -0.004 && modalEl.dataset.editar !== '1';
         const el = document.getElementById('modal_diferenca');
-        el.className = 'form-text ' + (dif > 0.004 ? 'text-success' : dif < -0.004 ? 'text-danger' : '');
+        el.className = 'form-text ' + (dif > 0.004 ? 'text-success' : dif < -0.004 && !escolhe ? 'text-danger' : '');
         el.textContent = dif > 0.004 ? moeda(dif) + ' a mais que a parcela: entra no lucro da operação.'
+            : escolhe ? moeda(-dif) + ' a menos que a parcela. O que fazer com o resto?'
             : dif < -0.004 ? moeda(-dif) + ' a menos que a parcela: sai do lucro (desconto).' : 'Igual ao valor da parcela.';
+        resto.hidden = !escolhe;
+        resto.querySelectorAll('.js-resto').forEach(s => { s.textContent = moeda(-dif); });
     }
     document.getElementById('modal_valor_recebido')?.addEventListener('input', mostrarDiferenca);
     document.addEventListener('click', function (e) {
@@ -651,6 +678,8 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('modal_valor_recebido').value = corrigido.toFixed(2);
             document.getElementById('modal_data_recebimento').value = btn.dataset.dataRecebimento || document.getElementById('modal_data_recebimento').max;
             modalEl.dataset.face = original;
+            modalEl.dataset.editar = editar ? '1' : '';
+            document.getElementById('modal_resto_parcial').checked = true;
             mostrarDiferenca();
             modal.show();
             return;
@@ -667,9 +696,10 @@ document.addEventListener('DOMContentLoaded', function () {
             const id = document.getElementById('modal_recebivel_id').value;
             const valor = document.getElementById('modal_valor_recebido').value;
             const data = document.getElementById('modal_data_recebimento').value;
+            const diferenca = resto.hidden ? '' : resto.querySelector('input:checked').value;
             modal.hide();
-            atualizar(id, 'Recebido', valor, data)
-                .then(() => concluir('Parcela #' + id + ' recebida: ' + moeda(valor) + '.'))
+            atualizar(id, 'Recebido', valor, data, diferenca)
+                .then(d => concluir(d.parcial ? d.message : 'Parcela #' + id + ' recebida: ' + moeda(valor) + '.'))
                 .catch(err => mostrarErro('Não deu para dar baixa na parcela #' + id + ': ' + err.message));
         });
     }

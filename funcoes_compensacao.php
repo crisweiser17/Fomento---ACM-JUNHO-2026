@@ -38,7 +38,7 @@ function verificarStatusRecebivel($recebivel_id, $pdo) {
         
         $valor_original = (float)$recebivel['valor_original'];
         $total_compensado = (float)($compensacoes['total_compensado'] ?? 0);
-        $saldo_disponivel = $valor_original - $total_compensado;
+        $saldo_disponivel = $valor_original - $total_compensado - (float) ($recebivel['valor_pago_parcial'] ?? 0); // menos pagamentos parciais
         
         // Determinar status real
         $status_real = $recebivel['status'];
@@ -89,7 +89,7 @@ function verificarStatusRecebivel($recebivel_id, $pdo) {
 function buscarRecebiveisDisponiveis($cedente_id, $pdo) {
     try {
         // Buscar todos os recebíveis indiretos do sacado
-        $sql = "SELECT r.id, r.valor_original, r.data_vencimento,
+        $sql = "SELECT r.id, r.valor_original, r.valor_pago_parcial, r.data_vencimento,
                        DATEDIFF(r.data_vencimento, CURDATE()) as dias_para_vencimento,
                        COALESCE(SUM(c.valor_compensado), 0) as total_compensado
                 FROM recebiveis r
@@ -98,8 +98,8 @@ function buscarRecebiveisDisponiveis($cedente_id, $pdo) {
                 WHERE o.cedente_id = :cedente_id
                   AND o.tipo_pagamento = 'indireto'
                   AND r.status IN ('Em Aberto', 'Parcialmente Compensado', 'Compensado')
-                GROUP BY r.id, r.valor_original, r.data_vencimento
-                HAVING (r.valor_original - COALESCE(SUM(c.valor_compensado), 0)) > 0.01
+                GROUP BY r.id, r.valor_original, r.valor_pago_parcial, r.data_vencimento
+                HAVING (r.valor_original - r.valor_pago_parcial - COALESCE(SUM(c.valor_compensado), 0)) > 0.01
                 ORDER BY r.data_vencimento ASC";
         
         $stmt = $pdo->prepare($sql);
@@ -110,7 +110,7 @@ function buscarRecebiveisDisponiveis($cedente_id, $pdo) {
         foreach ($recebiveis as &$recebivel) {
             $valor_original = (float)$recebivel['valor_original'];
             $total_compensado = (float)$recebivel['total_compensado'];
-            $recebivel['saldo_disponivel'] = $valor_original - $total_compensado;
+            $recebivel['saldo_disponivel'] = $valor_original - $total_compensado - (float) $recebivel['valor_pago_parcial'];
             $recebivel['percentual_compensado'] = $total_compensado > 0 ? round(($total_compensado / $valor_original) * 100, 2) : 0;
         }
         

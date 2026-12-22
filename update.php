@@ -210,6 +210,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
             criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_recebivel (recebivel_id),
             INDEX idx_criado (criado_em)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+        // Pagamento parcial: cada valor que entrou numa parcela ainda em aberto (a quitação fica na própria parcela).
+        "CREATE TABLE IF NOT EXISTS recebiveis_pagamentos (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            recebivel_id INT NOT NULL,
+            valor DECIMAL(15,2) NOT NULL,
+            data_pagamento DATE NOT NULL,
+            usuario_id INT DEFAULT NULL,
+            criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_recebivel (recebivel_id),
+            INDEX idx_data (data_pagamento),
+            FOREIGN KEY (recebivel_id) REFERENCES recebiveis(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     ];
 
@@ -233,6 +246,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
         'baixa_usuario_id' => 'INT DEFAULT NULL',
         'baixa_em' => 'DATETIME DEFAULT NULL',
         'baixa_usuario_nome' => 'VARCHAR(100) DEFAULT NULL', // quem baixou no sistema antigo (não existe em usuarios)
+        // soma de recebiveis_pagamentos: saldo devedor = valor_original - valor_pago_parcial (SQL_SALDO_PARCELA)
+        'valor_pago_parcial' => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
     ];
     foreach ($recebiveis_columns as $column => $definition) {
         $queries[] = "ALTER TABLE recebiveis ADD COLUMN $column $definition";

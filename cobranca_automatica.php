@@ -130,7 +130,8 @@ function cobranca_planejar_avisos(array $venceHoje, array $vencidas, bool $autom
 /** [vence hoje ainda não avisadas, vencidas ainda não cobradas hoje] — só empréstimo. */
 function cobranca_buscar_avisos(PDO $pdo): array
 {
-    $sql = "SELECT r.id, r.sacado_id, r.valor_original, r.data_vencimento, r.cobrar_sempre, r.data_alerta,
+    // valor_original aqui = saldo em aberto (contrato menos pagamentos parciais): é o que se cobra
+    $sql = "SELECT r.id, r.sacado_id, (r.valor_original - r.valor_pago_parcial) AS valor_original, r.data_vencimento, r.cobrar_sempre, r.data_alerta,
                    COALESCE(s.empresa, s.nome) AS devedor_nome, COALESCE(NULLIF(s.whatsapp, ''), s.telefone) AS telefone_cobranca,
                    " . SQL_NUMERO_PARCELA . " AS numero_parcela, " . SQL_TOTAL_PARCELAS . " AS total_parcelas
               FROM recebiveis r

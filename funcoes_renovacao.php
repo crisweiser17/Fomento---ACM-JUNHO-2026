@@ -58,7 +58,7 @@ function renovacao_valor_liberado(float $valorNovo, float $abatimento): array
 function renovacao_parcelas_abertas(PDO $pdo, int $tomadorId, ?array $somenteIds = null): array
 {
     $marcas = implode(',', array_fill(0, count(RENOVACAO_STATUS_ABERTOS), '?'));
-    $sql = "SELECT r.id, r.operacao_id, r.valor_original, r.data_vencimento, r.status, o.taxa_mensal, o.data_operacao,
+    $sql = "SELECT r.id, r.operacao_id, r.valor_original, r.valor_pago_parcial, r.data_vencimento, r.status, o.taxa_mensal, o.data_operacao,
                    " . SQL_TOTAL_PARCELAS . " AS total_parcelas,
                    " . SQL_NUMERO_PARCELA . " AS numero_parcela,
                    (SELECT COALESCE(SUM(c.valor_compensado), 0) FROM compensacoes c WHERE c.recebivel_compensado_id = r.id) AS ja_compensado
@@ -81,7 +81,8 @@ function renovacao_parcelas_abertas(PDO $pdo, int $tomadorId, ?array $somenteIds
     $modo = renovacao_modo();
     $parcelas = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
-        $face = round((float) $p['valor_original'] - (float) $p['ja_compensado'], 2);
+        // abate só o que falta: contrato menos compensações e pagamentos parciais
+        $face = round((float) $p['valor_original'] - (float) $p['ja_compensado'] - (float) $p['valor_pago_parcial'], 2);
         if ($face <= 0.01) {
             continue;
         }
@@ -119,7 +120,8 @@ function renovacao_processar(PDO $pdo, int $operacaoNovaId, array $parcelas, ?in
     $stmtData = $pdo->prepare("SELECT DATE(data_operacao) FROM operacoes WHERE id = ?");
     $stmtData->execute([$operacaoNovaId]);
     $dataRenovacao = $stmtData->fetchColumn() ?: date('Y-m-d');
-    $upd = $pdo->prepare("UPDATE recebiveis SET status = 'Compensado', data_recebimento = ?, valor_recebido = ?,
+    // valor_recebido = abatido + pagamentos parciais de antes (total pago na parcela, igual à baixa manual)
+    $upd = $pdo->prepare("UPDATE recebiveis SET status = 'Compensado', data_recebimento = ?, valor_recebido = ? + valor_pago_parcial,
                                  forma_recebimento = 'Renovação', baixa_por = 'renovacao', baixa_usuario_id = ?, baixa_em = NOW()
                            WHERE id = ? AND status IN ('Em Aberto', 'Problema')");
     foreach ($parcelas as $p) {
@@ -148,8 +150,9 @@ function renovacao_resumo_operacoes(PDO $pdo, array $operacaoIds): array
     }
     $marcas = implode(',', array_fill(0, count(RECEBIVEIS_STATUS_RECEBIDOS), '?'));
     $stmt = $pdo->prepare("SELECT o.id, o.total_liquido_pago_calc AS emprestado,
-                COALESCE((SELECT SUM(COALESCE(r.valor_recebido, r.valor_original)) FROM recebiveis r
-                           WHERE r.operacao_id = o.id AND r.status IN ($marcas)), 0) AS recebido
+                COALESCE((SELECT SUM(CASE WHEN r.status IN ($marcas) THEN COALESCE(r.valor_recebido, r.valor_original)
+                                          ELSE r.valor_pago_parcial END) -- aberta: só o que já entrou em parcial
+                            FROM recebiveis r WHERE r.operacao_id = o.id), 0) AS recebido
            FROM operacoes o WHERE o.id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")");
     $stmt->execute(array_merge(RECEBIVEIS_STATUS_RECEBIDOS, $ids));
     $out = [];

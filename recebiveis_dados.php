@@ -6,6 +6,12 @@
 const RECEBIVEIS_STATUS_FECHADOS = "'Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido'";
 const RECEBIVEIS_STATUS_RECEBIDOS = ['Recebido', 'Compensado', 'Totalmente Compensado'];
 const RECEBIVEIS_POR_PAGINA = [25, 50, 100];
+// Quanto a parcela ainda deve (valor do contrato menos pagamentos parciais). Alias da tabela = r.
+const SQL_SALDO_PARCELA = '(r.valor_original - r.valor_pago_parcial)';
+// Caixa por data: na quitação (data_recebimento) entra só o resto; os parciais entraram nas datas deles
+// (recebiveis_parciais_periodo). Capital na proporção do contrato.
+const SQL_RECEBIDO_QUITACAO = '(COALESCE(r.valor_recebido, r.valor_original) - r.valor_pago_parcial)';
+const SQL_CAPITAL_QUITACAO = '(r.valor_liquido_calc * (1 - r.valor_pago_parcial / GREATEST(r.valor_original, 0.01)))';
 
 const RECEBIVEIS_ABAS = [
     'receber'   => "r.status NOT IN (" . RECEBIVEIS_STATUS_FECHADOS . ")",
@@ -310,6 +316,119 @@ function recebiveis_data_recebimento(string $data, string $hoje): ?string
     }
     $valida = recebiveis_data_valida($data);
     return $valida !== '' && $valida <= $hoje ? $valida : null;
+}
+
+/**
+ * Baixa abaixo do saldo da parcela em aberto = cliente pagou só uma parte: [pago, resto que continua devendo].
+ * null = quita a parcela (valor cheio, com juros, desconto escolhido ou edição de baixa já feita).
+ */
+function recebiveis_pagamento_parcial(string $statusAntes, ?float $pago, float $saldo, bool $comDesconto): ?array
+{
+    if ($comDesconto || !recebiveis_reprogramavel($statusAntes) || $pago === null || $pago <= 0 || $pago >= $saldo - 0.004) {
+        return null;
+    }
+    return [round($pago, 2), round($saldo - $pago, 2)];
+}
+
+/**
+ * Valor da quitação: o que entrou agora + o que já tinha entrado em pagamentos parciais (vira valor_recebido).
+ * Sem valor informado: sem parciais fica vazio (= valor cheio); com parciais, o saldo é o que entrou agora.
+ */
+function recebiveis_total_recebido(?float $agora, float $pagoParcial, float $face): ?float
+{
+    if ($pagoParcial <= 0) {
+        return $agora;
+    }
+    return round(($agora ?? ($face - $pagoParcial)) + $pagoParcial, 2);
+}
+
+/** Quanto a parcela ainda deve: valor do contrato menos pagamentos parciais (só enquanto aberta). */
+function recebiveis_saldo(array $r): float
+{
+    $face = (float) $r['valor_original'];
+    return recebiveis_aberto((string) ($r['status_real'] ?? $r['status'])) ? round($face - (float) ($r['valor_pago_parcial'] ?? 0), 2) : $face;
+}
+
+/**
+ * Pagamento parcial: a parcela continua a mesma (n/m e valor do contrato não mudam), em aberto, e o saldo
+ * devedor cai (SQL_SALDO_PARCELA). Total e lucro da operação não mudam. Chamar dentro de transação.
+ */
+function recebiveis_registrar_pagamento_parcial(PDO $pdo, int $id, float $valor, string $data, ?int $usuarioId): void
+{
+    $pdo->prepare('INSERT INTO recebiveis_pagamentos (recebivel_id, valor, data_pagamento, usuario_id) VALUES (?, ?, ?, ?)')
+        ->execute([$id, $valor, $data, $usuarioId]);
+    // Saldo novo: o Pix sai com txid novo (pix_versao) em vez do cob antigo com o valor cheio.
+    $pdo->prepare('UPDATE recebiveis SET valor_pago_parcial = valor_pago_parcial + ?, pix_versao = pix_versao + 1 WHERE id = ?')
+        ->execute([$valor, $id]);
+    recebiveis_anotar_pagamento($pdo, $id, $usuarioId, 'Pagamento parcial de %s em %s. Continuam em aberto %s nesta parcela.', $valor, $data);
+}
+
+/** Desfaz um pagamento parcial lançado errado (só com a parcela ainda em aberto). Devolve o id da parcela ou null. */
+function recebiveis_desfazer_pagamento_parcial(PDO $pdo, int $pagamentoId, ?int $usuarioId): ?int
+{
+    $stmt = $pdo->prepare('SELECT p.recebivel_id, p.valor, p.data_pagamento, r.status FROM recebiveis_pagamentos p
+                             JOIN recebiveis r ON r.id = p.recebivel_id WHERE p.id = ? FOR UPDATE');
+    $stmt->execute([$pagamentoId]);
+    $p = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$p || !recebiveis_reprogramavel((string) $p['status'])) {
+        return null;
+    }
+    $id = (int) $p['recebivel_id'];
+    $pdo->prepare('DELETE FROM recebiveis_pagamentos WHERE id = ?')->execute([$pagamentoId]);
+    $pdo->prepare('UPDATE recebiveis SET valor_pago_parcial = valor_pago_parcial - ?, pix_versao = pix_versao + 1 WHERE id = ?')
+        ->execute([$p['valor'], $id]);
+    recebiveis_anotar_pagamento($pdo, $id, $usuarioId, 'Pagamento parcial de %s (%s) desfeito. Em aberto: %s.', (float) $p['valor'], (string) $p['data_pagamento']);
+    return $id;
+}
+
+/** Anotação na operação com valor, data e saldo atual da parcela (%s, %s, %s nessa ordem). */
+function recebiveis_anotar_pagamento(PDO $pdo, int $id, ?int $usuarioId, string $modelo, float $valor, string $data): void
+{
+    $br = static fn(float $x) => 'R$ ' . number_format($x, 2, ',', '.');
+    $stmt = $pdo->prepare('SELECT operacao_id, valor_original - valor_pago_parcial FROM recebiveis WHERE id = ?');
+    $stmt->execute([$id]);
+    $linha = $stmt->fetch(PDO::FETCH_NUM);
+    if ($linha === false) {
+        throw new RuntimeException("Parcela #$id não encontrada para anotar o pagamento.");
+    }
+    [$operacaoId, $saldo] = $linha;
+    $pdo->prepare('INSERT INTO operacao_anotacoes (operacao_id, recebivel_id, usuario_id, anotacao, data_criacao) VALUES (?, ?, ?, ?, NOW())')
+        ->execute([(int) $operacaoId, $id, $usuarioId, sprintf($modelo, $br($valor), date('d/m/Y', strtotime($data)), $br((float) $saldo))]);
+}
+
+/**
+ * Pagamentos parciais num período (null = desde sempre), por tipo de operação e, se $porMes, por mês:
+ * [[tipo_operacao, mes, recebido, capital]]. Lucro = recebido − capital. Soma com as quitações (SQL_*_QUITACAO).
+ */
+function recebiveis_parciais_periodo(PDO $pdo, ?string $ini, ?string $fim, bool $porMes = false): array
+{
+    $mes = $porMes ? "DATE_FORMAT(p.data_pagamento, '%Y-%m')" : "''";
+    $stmt = $pdo->prepare("SELECT o.tipo_operacao, $mes AS mes, SUM(p.valor) AS recebido,
+                                  SUM(p.valor * r.valor_liquido_calc / GREATEST(r.valor_original, 0.01)) AS capital
+                             FROM recebiveis_pagamentos p
+                             JOIN recebiveis r ON r.id = p.recebivel_id
+                             JOIN operacoes o ON o.id = r.operacao_id
+                            WHERE " . ($ini === null ? '1=1' : 'p.data_pagamento BETWEEN ? AND ?') . "
+                            GROUP BY o.tipo_operacao, mes");
+    $stmt->execute($ini === null ? [] : [$ini, $fim]);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/** Pagamentos parciais por parcela: [recebivel_id => [linhas]], mais antigo primeiro. */
+function recebiveis_pagamentos_parciais(PDO $pdo, array $ids): array
+{
+    $ids = array_values(array_unique(array_map('intval', $ids)));
+    if ($ids === []) {
+        return [];
+    }
+    $stmt = $pdo->prepare('SELECT id, recebivel_id, valor, data_pagamento FROM recebiveis_pagamentos
+                            WHERE recebivel_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY data_pagamento, id');
+    $stmt->execute($ids);
+    $saida = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
+        $saida[(int) $p['recebivel_id']][] = $p;
+    }
+    return $saida;
 }
 
 /** Só parcela em aberto ou com problema é reprogramada (compensada parcial depende da face; resto já saiu). */

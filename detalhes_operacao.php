@@ -11,6 +11,7 @@ require_once 'funcoes_compensacao.php'; // Funções de compensação
 require_once 'funcoes_calculo_central.php'; // Funções de cálculo centralizadas
 require_once 'funcoes_perda.php';
 require_once 'recebiveis_dados.php'; // recebiveis_baixa_texto
+require_once 'csrf.php'; // csrf_field (desfazer pagamento parcial)
 
 // --- Constantes e Funções de Formatação e IOF ---
 define('IOF_ADICIONAL_RATE', 0.0038);
@@ -182,6 +183,7 @@ if ($operacao && !isset($error_message)) {
         $stmt_rec->bindParam(':operacao_id', $operacao_id, PDO::PARAM_INT);
         $stmt_rec->execute();
         $recebiveis_db = $stmt_rec->fetchAll(PDO::FETCH_ASSOC);
+        $pagamentos_parciais = recebiveis_pagamentos_parciais($pdo, array_column($recebiveis_db, 'id'));
 
         // Obter os flags de IOF e taxa da operação
         $cobrarIOFCliente = filter_var($operacao['cobrar_iof_cliente'] ?? false, FILTER_VALIDATE_BOOLEAN);
@@ -271,6 +273,10 @@ if ($operacao && !isset($error_message)) {
                         $totalRecebidoCalculado += (float)$r['valor_recebido'];
                     }
                     $capitalRecuperadoCalculado += (float)$detalhe_titulo['valor_liquido_pago'];
+                } elseif (recebiveis_aberto((string) ($r['status'] ?? '')) && (float) ($r['valor_pago_parcial'] ?? 0) > 0) {
+                    // Pagamento parcial: o que já entrou conta como recebido; capital na proporção do contrato
+                    $totalRecebidoCalculado += (float) $r['valor_pago_parcial'];
+                    $capitalRecuperadoCalculado += (float) $detalhe_titulo['valor_liquido_pago'] * (float) $r['valor_pago_parcial'] / max(0.01, (float) $r['valor_original']);
                 }
                 $recebiveis_para_exibir[] = $r;
                 
@@ -900,6 +906,9 @@ require_once 'head.php';
                                 ?>
                                 <?php
                                     $valor_original = (float)$r['valor_original'];
+                                    // Pagamento parcial: a parcela segue a mesma, em aberto, devendo só o saldo
+                                    $pago_parcial = recebiveis_aberto((string) $r['status']) ? (float) ($r['valor_pago_parcial'] ?? 0) : 0.0;
+                                    $saldo_parcela = recebiveis_saldo($r);
                                     $valor_recebido_db = isset($r['valor_recebido']) && is_numeric($r['valor_recebido']) ? (float)$r['valor_recebido'] : null;
                                     $is_recebido = $r['status'] === 'Recebido';
                                     $is_compensado = in_array($r['status'], ['Compensado', 'Totalmente Compensado']);
@@ -912,9 +921,9 @@ require_once 'head.php';
                                     if (($is_recebido || $is_quitada_renov) && $valor_recebido_db !== null) {
                                         $lucro_exibicao = $valor_recebido_db - (float)$valor_liquido_recebido_item;
                                     }
-                                    $valor_exibicao = $valor_original;
+                                    $valor_exibicao = $saldo_parcela;
                                     if ($is_vencido_aberto) {
-                                        $calc_corr = calcularValorCorrigido($valor_original, $r['data_vencimento']);
+                                        $calc_corr = calcularValorCorrigido($saldo_parcela, $r['data_vencimento']);
                                         $valor_exibicao = $calc_corr['valor_corrigido'];
                                     } elseif ($is_recebido && $valor_recebido_db !== null) {
                                         $valor_exibicao = $valor_recebido_db;
@@ -961,11 +970,27 @@ require_once 'head.php';
                                     <td class="text-center"><?php echo htmlspecialchars($r['tipo_recebivel'] ?? 'N/A'); ?></td>
                                     <td class="text-end">
                                         <?php
+                                        if ($pago_parcial > 0) {
+                                            // Contrato, o que já foi pago (com desfazer) e, abaixo, o saldo devedor
+                                            echo '<div class="text-nowrap small text-muted">' . $reprog(formatHtmlCurrency($valor_original)) . '</div>';
+                                            foreach ($pagamentos_parciais[(int) $r['id']] ?? [] as $pg) {
+                                                echo '<form method="post" action="desfazer_pagamento_parcial.php" class="small text-success text-nowrap" onsubmit="return confirm(\'Desfazer este pagamento parcial? O valor volta para o saldo em aberto.\')">'
+                                                    . csrf_field() . '<input type="hidden" name="pagamento_id" value="' . (int) $pg['id'] . '">'
+                                                    . '<input type="hidden" name="voltar" value="detalhes_operacao.php?id=' . (int) $r['operacao_id'] . '">'
+                                                    . '− ' . formatHtmlCurrency((float) $pg['valor']) . ' pago em ' . formatHtmlDate($pg['data_pagamento'])
+                                                    . ' <button type="submit" class="btn btn-link btn-sm p-0 align-baseline text-muted" title="Desfazer pagamento parcial"><i class="bi bi-arrow-counterclockwise"></i></button></form>';
+                                            }
+                                            if (!$is_vencido_aberto) {
+                                                echo '<div class="fw-bold text-nowrap">' . formatHtmlCurrency($saldo_parcela) . '</div>';
+                                            }
+                                        }
                                         if ($is_vencido_aberto) {
                                             // Em atraso e não recebido: mostra original riscado + corrigido até hoje
-                                            echo '<div class="text-nowrap"><span class="text-decoration-line-through text-muted small">' . $reprog(formatHtmlCurrency($valor_original)) . '</span></div>';
+                                            if ($pago_parcial <= 0) {
+                                                echo '<div class="text-nowrap"><span class="text-decoration-line-through text-muted small">' . $reprog(formatHtmlCurrency($valor_original)) . '</span></div>';
+                                            }
                                             echo '<div class="text-danger fw-bold text-nowrap" title="Atraso de ' . $calc_corr['dias_atraso'] . ' dias. Juros: ' . formatHtmlCurrency($calc_corr['valor_juros']) . ' / Multa: ' . formatHtmlCurrency($calc_corr['valor_multa']) . '">' . $reprog(formatHtmlCurrency($calc_corr['valor_corrigido'])) . ' <i class="bi bi-info-circle small"></i></div>';
-                                        } else {
+                                        } elseif ($pago_parcial <= 0) {
                                             echo '<div class="text-nowrap">' . $reprog(formatHtmlCurrency($valor_original)) . '</div>';
                                         }
                                         ?>
@@ -989,6 +1014,8 @@ require_once 'head.php';
                                             }
                                         } elseif ($is_compensado) {
                                             echo '<div class="text-muted text-nowrap">—</div>';
+                                        } elseif ($pago_parcial > 0) {
+                                            echo '<div class="text-success fw-bold text-nowrap">' . formatHtmlCurrency($pago_parcial) . '</div><div class="small text-muted text-nowrap">parcial</div>';
                                         } else {
                                             echo '<div class="text-muted text-nowrap" style="opacity: 0.55;">' . formatHtmlCurrency(0) . '</div>';
                                         }
@@ -1005,7 +1032,7 @@ require_once 'head.php';
                                     <td class="text-center status-cell"><?php echo formatHtmlStatus($r['status'], $r['data_recebimento'] ?? null, $saldo_aberto, $operacao_compensadora); ?></td>
                                     <td class="text-center actions-cell">
                                         <?php 
-                                        $btn_data_attrs = 'data-id="' . $r['id'] . '" data-status="Recebido" data-valor-original="' . $valor_original . '" data-valor-corrigido="' . $valor_exibicao . '"'; 
+                                        $btn_data_attrs = 'data-id="' . $r['id'] . '" data-status="Recebido" data-valor-original="' . $saldo_parcela . '" data-valor-corrigido="' . $valor_exibicao . '"'; 
                                         if ($r['status'] === 'Em Aberto'): ?>
                                             <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Marcar como Recebido"><i class="bi bi-check-lg"></i></button>
                                             <button class="btn btn-danger action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Problema" title="Marcar com Problema"><i class="bi bi-exclamation-triangle-fill"></i></button>
@@ -1683,7 +1710,7 @@ require_once 'head.php';
                 if (!empty($recebiveis_para_exibir)) {
                     foreach ($recebiveis_para_exibir as $rk) {
                         $stk = $rk['status'] ?? '';
-                        $vk  = (float)($rk['valor_original'] ?? 0);
+                        $vk  = recebiveis_saldo($rk); // contrato menos pagamentos parciais
                         if ($stk === 'Em Aberto' || $stk === 'Problema') {
                             $kpiSaldoAberto += $vk;
                             $kpiQtdAberto++;
@@ -2122,7 +2149,7 @@ require_once 'head.php';
         const modalRecebimento = new bootstrap.Modal(document.getElementById('modalRecebimento'));
         const btnConfirmar = document.getElementById('btnConfirmarRecebimento');
 
-        function performStatusUpdate(recebivelId, newStatus, valorRecebido = null, dataRecebimento = null) {
+        function performStatusUpdate(recebivelId, newStatus, valorRecebido = null, dataRecebimento = null, diferenca = '') {
             const row = document.getElementById('recebivel-row-' + recebivelId);
             if (!row) {
                 console.error('Elemento da linha não encontrado:', 'recebivel-row-' + recebivelId);
@@ -2146,6 +2173,9 @@ require_once 'head.php';
             }
             if (valorRecebido !== null) {
                 bodyParams += '&valor_recebido=' + encodeURIComponent(valorRecebido);
+            }
+            if (diferenca) {
+                bodyParams += '&diferenca=' + encodeURIComponent(diferenca);
             }
 
             fetch('atualizar_status.php', {
@@ -2199,6 +2229,8 @@ require_once 'head.php';
                         document.getElementById('modalRecebimentoLabel').textContent = editar ? 'Editar recebimento' : 'Confirmar recebimento';
                         document.getElementById('modal_data_recebimento').value = button.dataset.dataRecebimento || document.getElementById('modal_data_recebimento').max;
                         document.getElementById('modalRecebimento').dataset.face = valorOriginal;
+                        document.getElementById('modalRecebimento').dataset.editar = editar ? '1' : '';
+                        document.getElementById('modal_resto_parcial').checked = true;
                         document.getElementById('modal_recebivel_id').value = recebivelId;
                         document.getElementById('modal_new_status').value = newStatus;
                         document.getElementById('modal_valor_original').value = 'R$ ' + parseFloat(valorOriginal).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -2237,8 +2269,10 @@ require_once 'head.php';
                     return;
                 }
                 
+                const resto = document.getElementById('modal_resto');
+                const diferenca = resto.hidden ? '' : resto.querySelector('input:checked').value;
                 modalRecebimento.hide();
-                performStatusUpdate(recebivelId, newStatus, valorRecebido, dataRecebimento);
+                performStatusUpdate(recebivelId, newStatus, valorRecebido, dataRecebimento, diferenca);
             });
         }
 
@@ -2642,7 +2676,7 @@ require_once 'head.php';
                     <input type="hidden" id="modal_new_status">
                     
                     <div class="mb-3">
-                        <label class="form-label">Valor Original:</label>
+                        <label class="form-label">Valor da parcela em aberto:</label>
                         <input type="text" class="form-control" id="modal_valor_original" readonly disabled>
                     </div>
                     
@@ -2665,16 +2699,34 @@ require_once 'head.php';
                         </div>
                     </div>
                     <div class="form-text" id="modal_diferenca" aria-live="polite"></div>
+                    <fieldset class="mt-2" id="modal_resto" hidden>
+                        <legend class="visually-hidden">O que fazer com o resto</legend>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="modal_resto_tipo" id="modal_resto_parcial" value="parcial" checked>
+                            <label class="form-check-label" for="modal_resto_parcial">Pagou só uma parte: <strong class="js-resto"></strong> continua em aberto nesta parcela</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="modal_resto_tipo" id="modal_resto_desconto" value="desconto">
+                            <label class="form-check-label" for="modal_resto_desconto">Quitar a parcela dando <span class="js-resto"></span> de desconto (sai do lucro)</label>
+                        </div>
+                    </fieldset>
                     <script>
                         // Quanto o valor digitado passa (ou fica abaixo) da parcela e o que isso faz no lucro.
+                        // Abaixo da parcela em aberto: escolha entre deixar o resto em aberto (padrão) ou dar desconto.
                         function mostrarDiferencaRecebimento() {
-                            const face = parseFloat(document.getElementById('modalRecebimento').dataset.face || 0);
+                            const modalEl = document.getElementById('modalRecebimento');
+                            const face = parseFloat(modalEl.dataset.face || 0);
                             const dif = (parseFloat(document.getElementById('modal_valor_recebido').value) || 0) - face;
+                            const escolhe = dif < -0.004 && modalEl.dataset.editar !== '1';
                             const brl = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
                             const el = document.getElementById('modal_diferenca');
-                            el.className = 'form-text ' + (dif > 0.004 ? 'text-success' : dif < -0.004 ? 'text-danger' : '');
+                            el.className = 'form-text ' + (dif > 0.004 ? 'text-success' : dif < -0.004 && !escolhe ? 'text-danger' : '');
                             el.textContent = dif > 0.004 ? brl(dif) + ' a mais que a parcela: entra no lucro da operação.'
+                                : escolhe ? brl(-dif) + ' a menos que a parcela. O que fazer com o resto?'
                                 : dif < -0.004 ? brl(-dif) + ' a menos que a parcela: sai do lucro (desconto).' : 'Igual ao valor da parcela.';
+                            const resto = document.getElementById('modal_resto');
+                            resto.hidden = !escolhe;
+                            resto.querySelectorAll('.js-resto').forEach(s => { s.textContent = brl(-dif); });
                         }
                     </script>
                 </div>

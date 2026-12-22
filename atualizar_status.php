@@ -110,6 +110,35 @@ if ($new_status === 'Recebido' && ($data_recebimento === null || ($valor_recebid
 try {
     $pdo->beginTransaction();
 
+    // Valor abaixo do saldo da parcela em aberto: só "desconto" explícito quita; o padrão deixa o resto em aberto.
+    if ($new_status === 'Recebido') {
+        $stmtAntes = $pdo->prepare('SELECT status, valor_original, valor_pago_parcial FROM recebiveis WHERE id = ? FOR UPDATE');
+        $stmtAntes->execute([$recebivel_id]);
+        $antes = $stmtAntes->fetch(PDO::FETCH_ASSOC);
+        $aberta = $antes && recebiveis_reprogramavel((string) $antes['status']);
+        $pagoParcial = $antes ? (float) $antes['valor_pago_parcial'] : 0.0;
+        $parcial = $antes ? recebiveis_pagamento_parcial((string) $antes['status'], $valor_recebido, (float) $antes['valor_original'] - $pagoParcial, ($_POST['diferenca'] ?? '') === 'desconto') : null;
+        if ($parcial !== null) {
+            recebiveis_registrar_pagamento_parcial($pdo, $recebivel_id, $parcial[0], $data_recebimento, isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null);
+            $pdo->commit();
+            echo json_encode([
+                'success' => true,
+                'parcial' => true,
+                'message' => 'Recebido R$ ' . number_format($parcial[0], 2, ',', '.') . '; continuam em aberto R$ ' . number_format($parcial[1], 2, ',', '.') . ' na parcela #' . $recebivel_id . '.',
+                // detalhes_operacao.php só recarrega quando estes campos vêm
+                'newStatusHtml' => formatHtmlStatus((string) $antes['status']),
+                'newActionsHtml' => '',
+                'newRowClass' => '',
+            ]);
+            exit;
+        }
+        // Quitação de parcela em aberto: o valor digitado é o que entrou agora; os parciais já entraram antes.
+        // Editar recebimento (já Recebido) continua informando o total.
+        if ($aberta) {
+            $valor_recebido = recebiveis_total_recebido($valor_recebido, $pagoParcial, (float) $antes['valor_original']);
+        }
+    }
+
     // Se o status for "Recebido", também atualiza a data_recebimento para a data atual
     if ($new_status === 'Recebido') {
         $sql = "UPDATE recebiveis SET status = :status, data_recebimento = :data_recebimento, valor_recebido = :valor_recebido,

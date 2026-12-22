@@ -22,7 +22,7 @@ function clientes_buscar(PDO $pdo, string $hoje): array
     )->fetchAll(PDO::FETCH_ASSOC);
 
     $marcas = implode(',', array_fill(0, count(COBRANCA_STATUS_VENCIDOS), '?'));
-    $restante = '(r.valor_original - COALESCE(r.valor_recebido, 0))';
+    $restante = '(r.valor_original - r.valor_pago_parcial - COALESCE(r.valor_recebido, 0))'; // menos pagamentos parciais
     $stmt = $pdo->prepare(
         "SELECT r.sacado_id, o.cedente_id, r.operacao_id, r.data_vencimento,
                 CASE WHEN r.status = 'Parcialmente Compensado' THEN COALESCE((SELECT cp.saldo_restante FROM compensacoes cp
@@ -247,8 +247,8 @@ function clientes_ficha(PDO $pdo, int $clienteId, string $hoje): array
         $recebidos = "'" . implode("','", RECEBIVEIS_STATUS_RECEBIDOS) . "'";
         $stmt = $pdo->prepare(
             "SELECT operacao_id,
-                    SUM(CASE WHEN status IN ($recebidos) THEN COALESCE(valor_recebido, valor_original) ELSE 0 END) AS recebido,
-                    SUM(CASE WHEN status = 'Perdido' THEN valor_original ELSE 0 END) AS perdido
+                    SUM(CASE WHEN status IN ($recebidos) THEN COALESCE(valor_recebido, valor_original) ELSE valor_pago_parcial END) AS recebido,
+                    SUM(CASE WHEN status = 'Perdido' THEN valor_original - valor_pago_parcial ELSE 0 END) AS perdido
                FROM recebiveis WHERE operacao_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")
               GROUP BY operacao_id"
         );

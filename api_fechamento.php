@@ -2,6 +2,7 @@
 session_start();
 require_once 'db_connection.php';
 require_once 'funcoes_perda.php';
+require_once 'recebiveis_dados.php'; // pagamentos parciais no caixa do mês
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -22,19 +23,19 @@ try {
     $sqlRecebimentos = "
         SELECT
             SUM(CASE
-                WHEN r.status IN ('Recebido', 'Compensado') THEN r.valor_liquido_calc
+                WHEN r.status IN ('Recebido', 'Compensado') THEN " . SQL_CAPITAL_QUITACAO . "
                 WHEN r.status = 'Parcialmente Compensado' AND r.valor_original > 0
                     THEN r.valor_liquido_calc * (COALESCE(r.valor_recebido, 0) / r.valor_original)
                 ELSE 0
             END) as retorno_capital,
             SUM(CASE
-                WHEN r.status IN ('Recebido', 'Compensado') THEN (COALESCE(r.valor_recebido, r.valor_original) - r.valor_liquido_calc)
+                WHEN r.status IN ('Recebido', 'Compensado') THEN (" . SQL_RECEBIDO_QUITACAO . " - " . SQL_CAPITAL_QUITACAO . ")
                 WHEN r.status = 'Parcialmente Compensado' AND r.valor_original > 0
                     THEN COALESCE(r.valor_recebido, 0) - (r.valor_liquido_calc * (COALESCE(r.valor_recebido, 0) / r.valor_original))
                 ELSE 0
             END) as lucro_bruto,
             SUM(CASE
-                WHEN r.status IN ('Recebido', 'Compensado') THEN COALESCE(r.valor_recebido, r.valor_original)
+                WHEN r.status IN ('Recebido', 'Compensado') THEN " . SQL_RECEBIDO_QUITACAO . "
                 WHEN r.status = 'Parcialmente Compensado' THEN COALESCE(r.valor_recebido, 0)
                 ELSE 0
             END) as total_recebido
@@ -50,6 +51,13 @@ try {
     $total_recebido = (float) ($dadosRecebimento['total_recebido'] ?? 0);
     $retorno_capital = (float) ($dadosRecebimento['retorno_capital'] ?? 0);
     $lucro_bruto = (float) ($dadosRecebimento['lucro_bruto'] ?? 0);
+    // Pagamentos parciais entram no mês em que entraram (a quitação acima só conta o resto)
+    $iniMes = sprintf('%04d-%02d-01', (int) $ano, (int) $mes);
+    foreach (recebiveis_parciais_periodo($pdo, $iniMes, date('Y-m-t', strtotime($iniMes))) as $pp) {
+        $total_recebido += (float) $pp['recebido'];
+        $retorno_capital += (float) $pp['capital'];
+        $lucro_bruto += (float) $pp['recebido'] - (float) $pp['capital'];
+    }
 
     // 2. Despesas no mês
     $sqlDespesas = "
@@ -63,7 +71,7 @@ try {
 
     // 2.1. Perdas no mês: capital adiantado de parcelas marcadas como perdidas (data_perda no mês)
     $stmtPerdas = $pdo->prepare("
-        SELECT COALESCE(SUM(" . SQL_CAPITAL_RECEBIVEL . "), 0) AS capital, COALESCE(SUM(r.valor_original), 0) AS face
+        SELECT COALESCE(SUM(" . SQL_CAPITAL_RECEBIVEL . "), 0) AS capital, COALESCE(SUM((r.valor_original - r.valor_pago_parcial)), 0) AS face
           FROM recebiveis r
           JOIN operacoes o ON r.operacao_id = o.id
          WHERE r.status = 'Perdido' AND MONTH(r.data_perda) = ? AND YEAR(r.data_perda) = ?
@@ -97,7 +105,7 @@ try {
         SELECT
             r.id,
             r.data_vencimento,
-            r.valor_original,
+            (r.valor_original - r.valor_pago_parcial) AS valor_original,
             DATEDIFF(?, r.data_vencimento) as dias_atraso,
             COALESCE(s.empresa, s.nome, c.empresa, c.nome, 'Não informado') as pagador_nome
         FROM recebiveis r

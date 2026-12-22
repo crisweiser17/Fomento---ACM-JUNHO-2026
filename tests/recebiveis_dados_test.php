@@ -119,3 +119,22 @@ confere('reprogramar: anotação conta o antes e o depois',
 confere('reprogramar: anotação só da data quando o valor não muda',
     'Parcela reprogramada: vencimento 10/01/2027 → 10/02/2027.',
     recebiveis_texto_reprogramacao('2027-01-10', 1000.0, '2027-02-10', 1000.0));
+
+// --- Baixa abaixo da parcela: por padrão é pagamento parcial (o resto continua em aberto), não desconto ---
+confere('pagou 200 de 870: 670 continua em aberto', [200.0, 670.0], recebiveis_pagamento_parcial('Em Aberto', 200.0, 870.0, false));
+confere('parcela com problema também fica com saldo', [100.0, 50.0], recebiveis_pagamento_parcial('Problema', 100.0, 150.0, false));
+confere('desconto escolhido: quita a parcela', null, recebiveis_pagamento_parcial('Em Aberto', 200.0, 870.0, true));
+confere('valor cheio quita', null, recebiveis_pagamento_parcial('Em Aberto', 870.0, 870.0, false));
+confere('com juros quita', null, recebiveis_pagamento_parcial('Em Aberto', 900.0, 870.0, false));
+confere('editar recebimento já baixado não divide', null, recebiveis_pagamento_parcial('Recebido', 200.0, 870.0, false));
+confere('zero não é pagamento', null, recebiveis_pagamento_parcial('Em Aberto', 0.0, 870.0, false));
+confere('sem valor informado quita como antes', null, recebiveis_pagamento_parcial('Em Aberto', null, 870.0, false));
+confere('centavos: resto arredondado', [100.1, 0.2], recebiveis_pagamento_parcial('Em Aberto', 100.1, 100.3, false));
+confere('segunda parte sobre o saldo de 670', [300.0, 370.0], recebiveis_pagamento_parcial('Em Aberto', 300.0, 670.0, false));
+confere('quitação soma os parciais', 870.0, recebiveis_total_recebido(670.0, 200.0, 870.0));
+confere('quitação sem parciais', 270.0, recebiveis_total_recebido(270.0, 0.0, 270.0));
+confere('quitação sem valor e sem parciais fica vazia', null, recebiveis_total_recebido(null, 0.0, 270.0));
+confere('quitação sem valor com parciais = contrato', 870.0, recebiveis_total_recebido(null, 200.0, 870.0));
+confere('saldo da parcela aberta', 670.0, recebiveis_saldo(['status' => 'Em Aberto', 'valor_original' => '870.00', 'valor_pago_parcial' => '200.00']));
+confere('saldo de parcela recebida = contrato', 870.0, recebiveis_saldo(['status' => 'Recebido', 'valor_original' => '870.00', 'valor_pago_parcial' => '200.00']));
+confere('saldo usa status_real quando vem', 670.0, recebiveis_saldo(['status' => 'X', 'status_real' => 'Problema', 'valor_original' => 870, 'valor_pago_parcial' => 200]));

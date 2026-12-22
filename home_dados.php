@@ -4,7 +4,7 @@
 require_once __DIR__ . '/cobranca_dados.php';
 
 const HOME_DIAS_SEMANA = 7;
-const SQL_VALOR_ABERTO = '(r.valor_original - COALESCE(r.valor_recebido, 0))';
+const SQL_VALOR_ABERTO = '(r.valor_original - r.valor_pago_parcial - COALESCE(r.valor_recebido, 0))'; // menos pagamentos parciais
 
 /** Parcelas em aberto que vencem de hoje até daqui a 7 dias, por data. */
 function home_buscar_vencendo(PDO $pdo): array

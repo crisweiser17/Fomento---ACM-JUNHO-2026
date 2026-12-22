@@ -62,8 +62,12 @@ $primeiroNome = $r ? explode(' ', trim((string) $r['devedor_nome']))[0] : '';
                     <p class="text-muted mb-1">Olá<?php echo $primeiroNome ? ', ' . htmlspecialchars($primeiroNome) : ''; ?></p>
                     <h1 class="h5 mb-3">Parcela <?php echo (int) $r['numero_parcela']; ?> de <?php echo (int) $r['total_parcelas']; ?> · vence <?php echo htmlspecialchars(formatDate($r['data_vencimento'])); ?></h1>
                     <div class="valor"><?php echo htmlspecialchars(formatCurrency($res['valor'])); ?></div>
-                    <?php if ($res['valor'] > (float) $r['valor_original'] + 0.009): ?>
-                        <div class="small text-muted">Valor original <?php echo htmlspecialchars(formatCurrency($r['valor_original'])); ?> + multa e juros de atraso até hoje</div>
+                    <?php $saldo = (float) $r['valor_original'] - (float) $r['valor_pago_parcial']; ?>
+                    <?php if ($saldo < (float) $r['valor_original'] - 0.009): ?>
+                        <div class="small text-muted">Saldo da parcela: <?php echo htmlspecialchars(formatCurrency($r['valor_original'])); ?> − <?php echo htmlspecialchars(formatCurrency($r['valor_pago_parcial'])); ?> já pago</div>
+                    <?php endif; ?>
+                    <?php if ($res['valor'] > $saldo + 0.009): ?>
+                        <div class="small text-muted">Valor <?php echo htmlspecialchars(formatCurrency($saldo)); ?> + multa e juros de atraso até hoje</div>
                     <?php endif; ?>
 
                     <div id="qrcode" aria-label="QR Code Pix"></div>

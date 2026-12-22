@@ -59,7 +59,8 @@ function cobranca_buscar_vencidos(PDO $pdo, array $f = []): array
         array_push($params, "%{$busca}%", "%{$busca}%", (int) $busca);
     }
 
-    $sql = "SELECT r.id, r.operacao_id, r.sacado_id, r.valor_original, r.data_vencimento, r.status,
+    // valor_original aqui = saldo em aberto (contrato menos pagamentos parciais): é o que se cobra
+    $sql = "SELECT r.id, r.operacao_id, r.sacado_id, (r.valor_original - r.valor_pago_parcial) AS valor_original, r.data_vencimento, r.status,
                    o.tipo_operacao, o.cedente_id,
                    COALESCE(s.empresa, s.nome) AS devedor_nome, s.whatsapp, s.telefone,
                    COALESCE(c.empresa, c.nome) AS cedente_nome,
