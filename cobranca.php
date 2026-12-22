@@ -75,21 +75,6 @@ require_once 'head.php';
     .atraso-pill.at-alto  { background: var(--app-danger-soft); color: var(--app-danger); }
     .atraso-pill.at-grave { background: var(--app-danger); color: #fff; }
 
-    /* Abas em formato de pasta, grudadas no painel de filtros + lista */
-    .pasta-abas { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: -1px; position: relative; z-index: 1; }
-    .pasta-aba { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border: 1px solid var(--app-border); border-bottom: 0;
-                 border-radius: 12px 12px 0 0; background: var(--app-surface-2); color: var(--app-neutral); text-decoration: none; flex: 1 1 160px; }
-    .pasta-aba i { font-size: 1.2rem; }
-    .pasta-aba .t { font-weight: 600; color: var(--app-text, #1f2937); line-height: 1.1; }
-    .pasta-aba .s { font-size: .76rem; }
-    .pasta-aba.ativa { background: #fff; color: var(--app-info); box-shadow: inset 0 3px 0 var(--app-info); }
-    .pasta-painel { background: #fff; border: 1px solid var(--app-border); border-radius: 0 12px 12px 12px; }
-    .painel-filtros { padding: 14px 16px; border-bottom: 1px solid var(--app-border); display: grid; gap: 10px; }
-    .filtro-linha { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; }
-    .filtro-linha > .rot { font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--app-neutral); }
-    .filtro-linha .opcoes { display: flex; flex-wrap: wrap; gap: 6px; }
-    .filtro-linha .filter-chip.is-active { background: var(--app-info); color: #fff; border-color: var(--app-info); }
-
     .cb-table { width: 100%; }
     .cb-table td, .cb-table th { vertical-align: middle; }
     .cb-sub td { background: #fbfcfe !important; }
@@ -101,11 +86,6 @@ require_once 'head.php';
     .cb-table .num, .cb-table strong { white-space: nowrap; }
 
     @media (max-width: 767.98px) {
-        .filtro-linha { grid-template-columns: 1fr; }
-        .pasta-aba { flex: 1 1 0; min-width: 0; padding: 8px 10px; gap: 6px; }
-        .pasta-aba > i { display: none; }
-        .pasta-aba .t { font-size: .85rem; }
-        .pasta-aba .s { font-size: .7rem; }
         .cb-table thead { display: none; }
         .cb-table, .cb-table tbody, .cb-table tr, .cb-table td { display: block; width: 100%; }
         .cb-table > tbody > tr { border-bottom: 1px solid var(--app-border); padding: 10px 12px; }
@@ -127,7 +107,7 @@ require_once 'head.php';
             <div class="text-muted small mt-1">Parcelas vencidas e em aberto: quem cobrar hoje e quanto.</div>
         </div>
         <div class="d-flex gap-2 flex-wrap">
-            <a href="listar_recebiveis.php?quick_filter=perdas" class="btn btn-outline-secondary btn-sm"><i class="bi bi-x-octagon"></i> Ver perdas</a>
+            <a href="listar_recebiveis.php?aba=perdas" class="btn btn-outline-secondary btn-sm"><i class="bi bi-x-octagon"></i> Ver perdas</a>
         </div>
     </div>
 

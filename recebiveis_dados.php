@@ -1,0 +1,194 @@
+<?php
+// Regras da tela Recebíveis (abas, filtros, faixas de prazo, totais) sem HTML nem banco,
+// para a listagem e as exportações (.csv/.ics) filtrarem igual. Testes: tests/recebiveis_dados_test.php
+
+const RECEBIVEIS_STATUS_FECHADOS = "'Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido'";
+const RECEBIVEIS_STATUS_RECEBIDOS = ['Recebido', 'Compensado', 'Totalmente Compensado'];
+const RECEBIVEIS_POR_PAGINA = [25, 50, 100];
+
+const RECEBIVEIS_ABAS = [
+    'receber'   => "r.status NOT IN (" . RECEBIVEIS_STATUS_FECHADOS . ")",
+    'recebidos' => "r.status IN ('Recebido', 'Compensado', 'Totalmente Compensado')",
+    'perdas'    => "r.status = 'Perdido'",
+    'todos'     => '',
+];
+const RECEBIVEIS_PRAZOS = [
+    'todos'     => '',
+    'atrasadas' => 'r.data_vencimento < CURDATE()',
+    'hoje'      => 'r.data_vencimento = CURDATE()',
+    'semana'    => 'r.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)',
+    'a_vencer'  => 'r.data_vencimento >= CURDATE()',
+];
+const RECEBIVEIS_ORDENS = [
+    'data_vencimento' => 'r.data_vencimento',
+    'sacado_nome'     => 'sacado_nome',
+    'valor_original'  => 'r.valor_original',
+    'operacao_id'     => 'r.operacao_id',
+];
+// Links antigos (Home, Cobrança, favoritos) usavam ?quick_filter=
+const RECEBIVEIS_QUICK_FILTER = [
+    'a_receber'       => ['receber', 'a_vencer', ''],
+    'vencendo_hoje'   => ['receber', 'hoje', ''],
+    'vencendo_7_dias' => ['receber', 'semana', ''],
+    'inadimplentes'   => ['receber', 'atrasadas', ''],
+    'problemas'       => ['receber', 'todos', 'problema'],
+    'recebidos'       => ['recebidos', 'todos', ''],
+    'perdas'          => ['perdas', 'todos', ''],
+    'todos'           => ['todos', 'todos', ''],
+];
+
+function recebiveis_data_valida(string $data): string
+{
+    $d = DateTime::createFromFormat('!Y-m-d', $data);
+    return $d && $d->format('Y-m-d') === $data ? $data : '';
+}
+
+function recebiveis_filtros(array $get): array
+{
+    $legado = RECEBIVEIS_QUICK_FILTER[$get['quick_filter'] ?? ''] ?? null;
+    $aba = $legado[0] ?? (string) ($get['aba'] ?? '');
+    $aba = isset(RECEBIVEIS_ABAS[$aba]) ? $aba : 'receber';
+    $prazo = $legado[1] ?? (string) ($get['prazo'] ?? '');
+    $situacao = $legado[2] ?? (string) ($get['situacao'] ?? '');
+    $tipo = (string) ($get['tipo'] ?? '');
+    $sort = (string) ($get['sort'] ?? '');
+    $perPage = (int) ($get['per_page'] ?? 0);
+
+    return [
+        'aba'         => $aba,
+        // prazo e situação só existem dentro de "A receber"
+        'prazo'       => $aba === 'receber' && isset(RECEBIVEIS_PRAZOS[$prazo]) ? $prazo : 'todos',
+        'situacao'    => $aba === 'receber' && $situacao === 'problema' ? 'problema' : '',
+        'tipo'        => in_array($tipo, ['emprestimo', 'antecipacao'], true) ? $tipo : '',
+        'search'      => trim((string) ($get['search'] ?? '')),
+        'data_inicio' => recebiveis_data_valida((string) ($get['data_inicio'] ?? '')),
+        'data_fim'    => recebiveis_data_valida((string) ($get['data_fim'] ?? '')),
+        'sort'        => isset(RECEBIVEIS_ORDENS[$sort]) ? $sort : 'data_vencimento',
+        // sem escolha: "A receber" do mais antigo; as outras abas do mais recente
+        'dir'         => in_array($get['dir'] ?? '', ['asc', 'desc'], true) ? $get['dir'] : ($aba === 'receber' ? 'asc' : 'desc'),
+        'page'        => max(1, (int) ($get['page'] ?? 1)),
+        'per_page'    => in_array($perPage, RECEBIVEIS_POR_PAGINA, true) ? $perPage : RECEBIVEIS_POR_PAGINA[0],
+    ];
+}
+
+/**
+ * WHERE + parâmetros nomeados. Espera os aliases r (recebiveis), o (operacoes),
+ * s (cedente) e sac (sacado). $comAba = false serve para contar as abas.
+ */
+function recebiveis_where(array $f, bool $comAba = true): array
+{
+    $where = [];
+    $params = [];
+    if ($comAba && RECEBIVEIS_ABAS[$f['aba']] !== '') {
+        $where[] = RECEBIVEIS_ABAS[$f['aba']];
+    }
+    if ($comAba && RECEBIVEIS_PRAZOS[$f['prazo']] !== '') {
+        $where[] = RECEBIVEIS_PRAZOS[$f['prazo']];
+    }
+    if ($comAba && $f['situacao'] === 'problema') {
+        $where[] = "r.status = 'Problema'";
+    }
+    if ($f['tipo'] !== '') {
+        $where[] = 'o.tipo_operacao = :tipo';
+        $params[':tipo'] = $f['tipo'];
+    }
+    if ($f['data_inicio'] !== '') {
+        $where[] = 'r.data_vencimento >= :data_inicio';
+        $params[':data_inicio'] = $f['data_inicio'];
+    }
+    if ($f['data_fim'] !== '') {
+        $where[] = 'r.data_vencimento <= :data_fim';
+        $params[':data_fim'] = $f['data_fim'];
+    }
+    if ($f['search'] !== '') {
+        $where[] = '(CAST(r.id AS CHAR) LIKE :busca_id OR CAST(r.operacao_id AS CHAR) LIKE :busca_op'
+            . ' OR CAST(r.valor_original AS CHAR) LIKE :busca_valor'
+            . ' OR COALESCE(s.empresa, s.nome) LIKE :busca_cedente OR COALESCE(sac.empresa, sac.nome) LIKE :busca_sacado)';
+        $like = '%' . $f['search'] . '%';
+        // "1.020,01" (como a pessoa digita) vira "1020.01" (como o banco guarda); "1020.01" fica igual
+        $busca = $f['search'];
+        $valor = '%' . (str_contains($busca, ',') ? str_replace(['.', ','], ['', '.'], $busca) : $busca) . '%';
+        $params += [':busca_id' => $like, ':busca_op' => $like, ':busca_valor' => $valor, ':busca_cedente' => $like, ':busca_sacado' => $like];
+    }
+    return [$where ? 'WHERE ' . implode(' AND ', $where) : '', $params];
+}
+
+function recebiveis_ordem_sql(array $f): string
+{
+    return RECEBIVEIS_ORDENS[$f['sort']] . ' ' . strtoupper($f['dir']) . ', r.id ASC';
+}
+
+function recebiveis_dias(string $vencimento, string $hoje): int
+{
+    $v = new DateTime(substr($vencimento, 0, 10));
+    $h = new DateTime($hoje);
+    return (int) $h->diff($v)->format('%r%a');
+}
+
+function recebiveis_faixa(string $vencimento, string $hoje): string
+{
+    $dias = recebiveis_dias($vencimento, $hoje);
+    if ($dias < 0) return 'atrasadas';
+    if ($dias === 0) return 'hoje';
+    return $dias <= 7 ? 'semana' : 'depois';
+}
+
+function recebiveis_aberto(string $status): bool
+{
+    return !in_array($status, array_merge(RECEBIVEIS_STATUS_RECEBIDOS, ['Perdido']), true);
+}
+
+/**
+ * Totais da aba. Cada linha: status, data_vencimento, valor_original, valor_atual
+ * (com juros de hoje quando atrasada) e, se recebida, valor_recebido.
+ */
+function recebiveis_resumo(array $linhas, string $hoje): array
+{
+    $r = ['falta_atual' => 0.0, 'falta_face' => 0.0, 'atrasado_qtd' => 0, 'atrasado_atual' => 0.0,
+          'a_vencer_qtd' => 0, 'a_vencer' => 0.0, 'recebido' => 0.0, 'recebido_qtd' => 0, 'perdido' => 0.0, 'faixas' => []];
+    foreach ($linhas as $l) {
+        $face = (float) $l['valor_original'];
+        if (in_array($l['status'], RECEBIVEIS_STATUS_RECEBIDOS, true)) {
+            // recebido pelo valor cheio deixa valor_recebido vazio
+            $r['recebido'] += (float) ($l['valor_recebido'] ?? 0) ?: $face;
+            $r['recebido_qtd']++;
+            continue;
+        }
+        if ($l['status'] === 'Perdido') {
+            $r['perdido'] += $face;
+            continue;
+        }
+        $atual = (float) $l['valor_atual'];
+        $faixa = recebiveis_faixa($l['data_vencimento'], $hoje);
+        $r['falta_atual'] += $atual;
+        $r['falta_face'] += $face;
+        if ($faixa === 'atrasadas') {
+            $r['atrasado_qtd']++;
+            $r['atrasado_atual'] += $atual;
+        } else {
+            $r['a_vencer_qtd']++;
+            $r['a_vencer'] += $atual;
+        }
+        $r['faixas'][$faixa] ??= ['qtd' => 0, 'total' => 0.0];
+        $r['faixas'][$faixa]['qtd']++;
+        $r['faixas'][$faixa]['total'] += $atual;
+    }
+    return $r;
+}
+
+/** "n/m" de cada parcela dentro da sua operação, na ordem de vencimento. */
+function recebiveis_parcelas(array $pares): array
+{
+    $porOp = [];
+    foreach ($pares as $p) {
+        $porOp[$p['operacao_id']][] = $p;
+    }
+    $saida = [];
+    foreach ($porOp as $lista) {
+        usort($lista, static fn($a, $b) => [$a['data_vencimento'], $a['id']] <=> [$b['data_vencimento'], $b['id']]);
+        foreach ($lista as $i => $p) {
+            $saida[$p['id']] = ($i + 1) . '/' . count($lista);
+        }
+    }
+    return $saida;
+}

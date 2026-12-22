@@ -193,8 +193,8 @@ require_once 'head.php';
                 <div class="section-body">
                     <p class="manual-lead">O <strong>recebível</strong> (título) é cada cobrança dentro de uma operação — uma duplicata, cheque, nota, etc. Tem valor, vencimento, sacado e um status.</p>
                     <ul>
-                        <li><strong>Gerenciar Recebíveis:</strong> tabela com filtros por status (Em Aberto, Recebido, Problema, Compensado, Parcialmente Compensado), tipo e período. Itens vencidos ficam destacados.</li>
-                        <li><strong>Atualizar status:</strong> direto na lista, marque um título como Recebido, Problema, etc. Ao marcar como Recebido, a data de recebimento é registrada.</li>
+                        <li><strong>Gerenciar Recebíveis:</strong> todas as parcelas em quatro abas — A receber, Recebidos, Perdas e Todos. Em "A receber" a lista vem separada em Atrasadas, Vence hoje, Próximos 7 dias e Depois, com o valor de hoje (juros e multa nas atrasadas). Filtre por prazo, tipo (empréstimo ou antecipação), período de vencimento ou busque por devedor, cedente, nº da operação ou valor.</li>
+                        <li><strong>Dar baixa:</strong> o botão <em>Recebido</em> em cada parcela pede o valor que entrou e registra a data. No menu <em>⋯</em> ficam marcar/tirar problema, marcar perda, desfazer e ver a operação. Para várias de uma vez, marque as caixas e use <em>Marcar como recebidas</em>.</li>
                     </ul>
                 </div>
             </section>

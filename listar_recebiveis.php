@@ -1,1197 +1,622 @@
 <?php require_once 'auth_check.php'; ?>
 <?php
-// --- APENAS PARA DEBUG - REMOVER/COMENTAR EM PRODUÇÃO ---
-ini_set('display_errors', 1); // Descomente para ver erros no navegador
-ini_set('display_startup_errors', 1); // Descomente para ver erros de inicialização
-error_reporting(E_ALL); // Descomente para reportar todos os tipos de erros
-// --- FIM DEBUG ---
-
-require_once 'db_connection.php'; // Conexão $pdo
+require_once 'db_connection.php';
 require_once 'funcoes_compensacao.php';
 require_once 'funcoes_calculo_central.php';
-require_once 'functions.php'; // Funções auxiliares
+require_once 'functions.php';
+require_once 'recebiveis_dados.php';
 
-// --- Configurações e Parâmetros ---
-$items_per_page_options = [25, 50, 100];
-$items_per_page = isset($_GET['per_page']) && in_array((int)$_GET['per_page'], $items_per_page_options) ? (int)$_GET['per_page'] : 25;
-$results_per_page = $items_per_page;
-setlocale(LC_TIME, 'pt_BR', 'pt_BR.utf-8', 'portuguese');
+// Recebíveis = o livro das parcelas: o que falta entrar, o que já entrou e o que virou perda.
+// Quem cobrar hoje fica na Cobrança; aqui é achar a parcela, ver a situação e dar baixa.
+$f = recebiveis_filtros($_GET);
+$hoje = date('Y-m-d');
+$fromSql = "FROM recebiveis r
+            LEFT JOIN operacoes o ON r.operacao_id = o.id
+            LEFT JOIN clientes s ON o.cedente_id = s.id
+            LEFT JOIN clientes sac ON r.sacado_id = sac.id";
+[$whereSql, $params] = recebiveis_where($f);
+[$whereSemAba, $paramsSemAba] = recebiveis_where($f, false);
 
-// Parâmetros GET (Paginação, Ordenação, Filtros Existentes, Busca)
-$page = isset($_GET['page']) && is_numeric($_GET['page']) ? (int)$_GET['page'] : 1;
-$sort = isset($_GET['sort']) ? $_GET['sort'] : 'data_vencimento'; // Padrão
-$dir = isset($_GET['dir']) && in_array(strtolower($_GET['dir']), ['asc', 'desc']) ? strtolower($_GET['dir']) : 'asc'; // Padrão ASC para data
-
-// Filtros existentes
-// Filtro de status agora aceita múltiplos valores
-$filtro_status = isset($_GET['status']) && is_array($_GET['status']) ? $_GET['status'] : [];
-$filtro_data_inicio = isset($_GET['data_inicio']) ? $_GET['data_inicio'] : '';
-$filtro_data_fim = isset($_GET['data_fim']) ? $_GET['data_fim'] : '';
-// Filtro por tipo de pagamento (múltipla seleção)
-$filtro_tipo_pagamento = isset($_GET['tipo_pagamento']) && is_array($_GET['tipo_pagamento']) ? $_GET['tipo_pagamento'] : [];
-// Filtro por tipo de operação (múltipla seleção)
-$filtro_tipo_operacao = isset($_GET['tipo_operacao']) && is_array($_GET['tipo_operacao']) ? $_GET['tipo_operacao'] : [];
-// Busca
-$search = isset($_GET['search']) ? trim($_GET['search']) : '';
-
-// Colunas permitidas para ordenação (Adicionado cedente_nome e tipo_pagamento)
-$allowed_sort_columns = [
-    'operacao_id' => 'r.operacao_id',
-    'id' => 'r.id',
-    'cedente_nome' => 's.empresa',
-    'sacado_nome' => 'sac.empresa',
-    'data_operacao' => 'o.data_operacao',
-    'tipo_pagamento' => 'o.tipo_pagamento',
-    'tipo_operacao' => 'o.tipo_operacao',
-    'data_vencimento' => 'r.data_vencimento',
-    'valor_original' => 'r.valor_original',
-    'status' => 'r.status'
-    // 'dias_p_vencimento' não é adicionado aqui porque é calculado no PHP e não diretamente no SQL para ordenação.
-];
-
-// Validar coluna de ordenação
-if (!array_key_exists($sort, $allowed_sort_columns)) {
-    $sort = 'data_vencimento';
-}
-$sort_column_sql = $allowed_sort_columns[$sort];
-
-// Calcular offset
-$offset = ($page - 1) * $results_per_page;
-if ($offset < 0) $offset = 0;
-
-// --- Construção da Query Dinâmica ---
-$params_count = [];
-$params_data = [];
-$whereClauses = [];
-
-// Filtro de status (múltiplos valores)
-if (!empty($filtro_status)) {
-    $placeholders = [];
-    for ($i = 0; $i < count($filtro_status); $i++) {
-        $placeholders[] = ":status_$i";
-        $params_count[":status_$i"] = $filtro_status[$i];
-        $params_data[":status_$i"] = $filtro_status[$i];
-    }
-    $whereClauses[] = "r.status IN (" . implode(',', $placeholders) . ")";
-}
-
-// Filtro de tipo de pagamento (múltiplos valores)
-if (!empty($filtro_tipo_pagamento)) {
-    $placeholders = [];
-    for ($i = 0; $i < count($filtro_tipo_pagamento); $i++) {
-        $placeholders[] = ":tipo_pagamento_$i";
-        $params_count[":tipo_pagamento_$i"] = $filtro_tipo_pagamento[$i];
-        $params_data[":tipo_pagamento_$i"] = $filtro_tipo_pagamento[$i];
-    }
-    $whereClauses[] = "o.tipo_pagamento IN (" . implode(',', $placeholders) . ")";
-}
-
-// Filtro de tipo de operação (múltipla seleção)
-if (!empty($filtro_tipo_operacao)) {
-    $placeholders = [];
-    for ($i = 0; $i < count($filtro_tipo_operacao); $i++) {
-        $placeholders[] = ":tipo_operacao_$i";
-        $params_count[":tipo_operacao_$i"] = $filtro_tipo_operacao[$i];
-        $params_data[":tipo_operacao_$i"] = $filtro_tipo_operacao[$i];
-    }
-    $whereClauses[] = "o.tipo_operacao IN (" . implode(',', $placeholders) . ")";
-}
-
-// Filtro de data de início
-if ($filtro_data_inicio && DateTime::createFromFormat('Y-m-d', $filtro_data_inicio)) {
-    $whereClauses[] = "r.data_vencimento >= :data_inicio";
-    $params_count[':data_inicio'] = $filtro_data_inicio;
-    $params_data[':data_inicio'] = $filtro_data_inicio;
-} else {
-    $filtro_data_inicio = '';
-}
-
-// Filtro de data de fim
-if ($filtro_data_fim && DateTime::createFromFormat('Y-m-d', $filtro_data_fim)) {
-    $whereClauses[] = "r.data_vencimento <= :data_fim";
-    $params_count[':data_fim'] = $filtro_data_fim;
-    $params_data[':data_fim'] = $filtro_data_fim;
-} else {
-    $filtro_data_fim = '';
-}
-
-// Filtro Rápido
-$quick_filter = isset($_GET['quick_filter']) ? $_GET['quick_filter'] : 'todos';
-
-if ($quick_filter === 'inadimplentes') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento < CURDATE()";
-} elseif ($quick_filter === 'recebidos') {
-    $whereClauses[] = "r.status IN ('Recebido', 'Compensado', 'Totalmente Compensado')";
-} elseif ($quick_filter === 'a_receber') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento >= CURDATE()";
-} elseif ($quick_filter === 'vencendo_7_dias') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)";
-} elseif ($quick_filter === 'vencendo_hoje') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento = CURDATE()";
-} elseif ($quick_filter === 'problemas') {
-    $whereClauses[] = "r.status = 'Problema'";
-} elseif ($quick_filter === 'perdas') {
-    $whereClauses[] = "r.status = 'Perdido'";
-}
-
-// Filtro de Busca - Inclui busca pelo nome do cedente e sacado
-if (!empty($search)) {
-     $whereClauses[] = "(CAST(r.id AS CHAR) LIKE :search_rid OR CAST(r.operacao_id AS CHAR) LIKE :search_oid OR CAST(r.valor_original AS CHAR) LIKE :search_valor OR COALESCE(s.empresa, s.nome) LIKE :search_cedente OR COALESCE(sac.empresa, sac.nome) LIKE :search_sacado)";
-     $search_param = "%" . $search . "%";
-     $search_valor_param = "%" . str_replace(',', '.', $search) . "%";
-
-     $params_count[':search_rid'] = $search_param;
-     $params_count[':search_oid'] = $search_param;
-     $params_count[':search_valor'] = $search_valor_param;
-     $params_count[':search_cedente'] = $search_param;
-     $params_count[':search_sacado'] = $search_param;
-
-     $params_data[':search_rid'] = $search_param;
-     $params_data[':search_oid'] = $search_param;
-     $params_data[':search_valor'] = $search_valor_param;
-     $params_data[':search_cedente'] = $search_param;
-     $params_data[':search_sacado'] = $search_param;
-}
-
-$whereSql = !empty($whereClauses) ? "WHERE " . implode(" AND ", $whereClauses) : "";
-
-// --- Query para Contar o Total ---
+$abas = ['receber' => 0, 'atrasadas' => 0, 'recebidos' => 0, 'perdas' => 0, 'todos' => 0];
+$resumo = recebiveis_resumo([], $hoje);
+$recebiveis = [];
 $total_results = 0;
+$erro = '';
 try {
-    $countSql = "SELECT COUNT(r.id)
-                 FROM recebiveis r
-                 LEFT JOIN operacoes o ON r.operacao_id = o.id
-                 LEFT JOIN clientes s ON o.cedente_id = s.id
-                 LEFT JOIN clientes sac ON r.sacado_id = sac.id
-                 $whereSql";
-    $stmtCount = $pdo->prepare($countSql);
-    $stmtCount->execute($params_count);
-    $total_results = (int)$stmtCount->fetchColumn();
+    // Contagem de cada aba (respeita busca, tipo e período; ignora a aba atual)
+    $stmt = $pdo->prepare("SELECT
+            SUM(" . RECEBIVEIS_ABAS['receber'] . ") AS receber,
+            SUM(" . RECEBIVEIS_ABAS['receber'] . " AND r.data_vencimento < CURDATE()) AS atrasadas,
+            SUM(" . RECEBIVEIS_ABAS['recebidos'] . ") AS recebidos,
+            SUM(" . RECEBIVEIS_ABAS['perdas'] . ") AS perdas,
+            COUNT(*) AS todos
+        $fromSql $whereSemAba");
+    $stmt->execute($paramsSemAba);
+    $abas = array_map('intval', $stmt->fetch(PDO::FETCH_ASSOC) ?: []) + $abas;
+
+    // Totais da aba inteira (não só da página), com juros de hoje nas atrasadas
+    $stmt = $pdo->prepare("SELECT r.status, r.data_vencimento, r.valor_original, r.valor_recebido $fromSql $whereSql");
+    $stmt->execute($params);
+    $linhasAba = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($linhasAba as &$l) {
+        $atrasada = recebiveis_aberto($l['status']) && $l['data_vencimento'] < $hoje;
+        $l['valor_atual'] = $atrasada ? calcularValorCorrigido($l['valor_original'], $l['data_vencimento'])['valor_corrigido'] : $l['valor_original'];
+    }
+    unset($l);
+    $resumo = recebiveis_resumo($linhasAba, $hoje);
+    $total_results = count($linhasAba);
+
+    $total_pages = max(1, (int) ceil($total_results / $f['per_page']));
+    $page = min($f['page'], $total_pages);
+    $offset = ($page - 1) * $f['per_page'];
+
+    $stmt = $pdo->prepare("SELECT r.*, o.tipo_operacao,
+                COALESCE(s.empresa, s.nome) AS cedente_nome,
+                COALESCE(sac.empresa, sac.nome) AS sacado_nome
+            $fromSql $whereSql
+            ORDER BY " . recebiveis_ordem_sql($f) . "
+            LIMIT {$f['per_page']} OFFSET {$offset}");
+    $stmt->execute($params);
+    $recebiveis = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    // "parcela 2/5": posição de cada parcela dentro da sua operação, numa consulta só
+    $parcelas = [];
+    $ops = array_values(array_unique(array_map('intval', array_column($recebiveis, 'operacao_id'))));
+    if ($ops) {
+        $stmt = $pdo->prepare('SELECT id, operacao_id, data_vencimento FROM recebiveis WHERE operacao_id IN (' . implode(',', array_fill(0, count($ops), '?')) . ')');
+        $stmt->execute($ops);
+        $parcelas = recebiveis_parcelas($stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+    foreach ($recebiveis as &$r) {
+        $info = verificarStatusRecebivel($r['id'], $pdo);
+        $r['status_real'] = $info['status'];
+        $r['saldo_disponivel'] = $info['saldo_disponivel'];
+        $r['percentual_compensado'] = $info['percentual_compensado'];
+        $r['parcela'] = $parcelas[$r['id']] ?? '';
+    }
+    unset($r);
 } catch (PDOException $e) {
-    echo "<div class='alert alert-danger'>Erro Crítico [Count Recebíveis]: " . htmlspecialchars($e->getMessage()) . "</div>";
-    $recebiveis = []; // Definir valores padrão para evitar erros no HTML
-    $total_pages = 0;
-}
-
-// --- Totais filtrados (respeitam $whereSql, ignoram paginação) ---
-$filtered_total_original = 0.0;
-$filtered_total_recebido = 0.0;
-$filtered_total_em_aberto = 0.0;
-$filtered_qtd_em_aberto = 0;
-try {
-    $totalsSql = "SELECT
-                    COALESCE(SUM(r.valor_original), 0) AS total_original,
-                    COALESCE(SUM(CASE WHEN r.status = 'Recebido' THEN r.valor_recebido END), 0) AS total_recebido,
-                    COALESCE(SUM(CASE WHEN r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') THEN r.valor_original ELSE 0 END), 0) AS total_em_aberto,
-                    COALESCE(SUM(CASE WHEN r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') THEN 1 ELSE 0 END), 0) AS qtd_em_aberto
-                  FROM recebiveis r
-                  LEFT JOIN operacoes o ON r.operacao_id = o.id
-                  LEFT JOIN clientes s ON o.cedente_id = s.id
-                  LEFT JOIN clientes sac ON r.sacado_id = sac.id
-                  $whereSql";
-    $stmtTotals = $pdo->prepare($totalsSql);
-    $stmtTotals->execute($params_count);
-    $totalsRow = $stmtTotals->fetch(PDO::FETCH_ASSOC) ?: [];
-    $filtered_total_original  = (float)($totalsRow['total_original']  ?? 0);
-    $filtered_total_recebido  = (float)($totalsRow['total_recebido']  ?? 0);
-    $filtered_total_em_aberto = (float)($totalsRow['total_em_aberto'] ?? 0);
-    $filtered_qtd_em_aberto   = (int)  ($totalsRow['qtd_em_aberto']   ?? 0);
-} catch (PDOException $e) { /* ignora — totais são informativos */ }
-
-$total_pages = ($results_per_page > 0) ? ceil($total_results / $results_per_page) : 0;
-if ($total_pages == 0) $total_pages = 1;
-
-// Ajustar a página atual se for inválida
-if ($page > $total_pages) {
-    $page = $total_pages;
-    $offset = ($page - 1) * $results_per_page;
-    if ($offset < 0) $offset = 0;
-} elseif ($page < 1) {
+    error_log('listar_recebiveis: ' . $e->getMessage());
+    $erro = 'Não foi possível carregar os recebíveis. Tente de novo; se continuar, avise o suporte.';
+    $total_pages = 1;
     $page = 1;
     $offset = 0;
 }
 
+// --- Helpers de tela ---
+function brl($v) { return 'R$ ' . number_format((float) $v, 2, ',', '.'); }
+function dataBr($v) { return $v ? date('d/m/Y', strtotime($v)) : '—'; }
+function diaMes($v) { return $v ? date('d/m', strtotime($v)) : ''; }
+function parcelasTxt($n) { return $n === 1 ? '1 parcela' : $n . ' parcelas'; }
 
-// --- Query para Buscar os Dados da Página Atual ---
-$recebiveis = []; // Inicializa
-try {
-    $sql = "SELECT r.*, o.data_operacao, o.tipo_pagamento, o.tipo_operacao, r.tipo_recebivel, COALESCE(s.empresa, s.nome, sac.empresa, sac.nome) AS cedente_nome,
-                   COALESCE(sac.empresa, sac.nome) AS sacado_nome,
-                   COALESCE(SUM(c.valor_compensado), 0) as total_compensado
-            FROM recebiveis r
-            LEFT JOIN operacoes o ON r.operacao_id = o.id
-            LEFT JOIN clientes s ON o.cedente_id = s.id
-            LEFT JOIN clientes sac ON r.sacado_id = sac.id
-            LEFT JOIN compensacoes c ON r.id = c.recebivel_compensado_id
-            $whereSql
-            GROUP BY r.id, r.operacao_id, r.valor_original, r.data_vencimento, r.status,
-                     o.data_operacao, o.tipo_pagamento, o.tipo_operacao, o.cedente_id, s.empresa, r.sacado_id, sac.empresa
-            ORDER BY $sort_column_sql $dir
-            LIMIT :limit OFFSET :offset";
-
-    $stmt = $pdo->prepare($sql);
-
-    // Bind dos parâmetros de filtros e busca
-    if (!empty($search)) {
-         $stmt->bindParam(':search_rid', $params_data[':search_rid'], PDO::PARAM_STR);
-         $stmt->bindParam(':search_oid', $params_data[':search_oid'], PDO::PARAM_STR);
-         $stmt->bindParam(':search_valor', $params_data[':search_valor'], PDO::PARAM_STR);
-         $stmt->bindParam(':search_cedente', $params_data[':search_cedente'], PDO::PARAM_STR);
-         $stmt->bindParam(':search_sacado', $params_data[':search_sacado'], PDO::PARAM_STR);
-    }
-    if (!empty($filtro_status)) {
-        for ($i = 0; $i < count($filtro_status); $i++) {
-            $stmt->bindParam(":status_$i", $params_data[":status_$i"], PDO::PARAM_STR);
-        }
-    }
-    if (!empty($filtro_tipo_pagamento)) {
-        for ($i = 0; $i < count($filtro_tipo_pagamento); $i++) {
-            $stmt->bindParam(":tipo_pagamento_$i", $params_data[":tipo_pagamento_$i"], PDO::PARAM_STR);
-        }
-    }
-    if ($filtro_data_inicio) {
-        $stmt->bindParam(':data_inicio', $params_data[':data_inicio'], PDO::PARAM_STR);
-    }
-    if ($filtro_data_fim) {
-        $stmt->bindParam(':data_fim', $params_data[':data_fim'], PDO::PARAM_STR);
-    }
-
-    // Bind de paginação
-    $stmt->bindParam(':limit', $results_per_page, PDO::PARAM_INT);
-    $stmt->bindParam(':offset', $offset, PDO::PARAM_INT);
-
-    $stmt->execute();
-    $recebiveis = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-    // Enriquecer dados com informações de compensação
-    foreach ($recebiveis as &$recebivel) {
-        $statusInfo = verificarStatusRecebivel($recebivel['id'], $pdo);
-        $recebivel['status_real'] = $statusInfo['status'];
-        $recebivel['saldo_disponivel'] = $statusInfo['saldo_disponivel'];
-        $recebivel['percentual_compensado'] = $statusInfo['percentual_compensado'];
-        $recebivel['disponivel_para_compensacao'] = $statusInfo['disponivel_para_compensacao'];
-    }
-
-} catch (PDOException $e) {
-    echo "<div class='alert alert-danger'>Erro Crítico [Data Recebíveis]: " . htmlspecialchars($e->getMessage()) . "</div>";
+/** URL da tela trocando só o que mudou (zera a página ao trocar filtro). */
+function urlRec(array $f, array $troca = []): string
+{
+    $q = array_merge($f, ['page' => 1], $troca);
+    $padrao = recebiveis_filtros(['aba' => $q['aba']]);
+    $q = array_filter($q, static fn($v, $k) => $v !== '' && ($k === 'aba' || ($padrao[$k] ?? null) !== $v), ARRAY_FILTER_USE_BOTH);
+    return 'listar_recebiveis.php' . ($q ? '?' . http_build_query($q) : '');
 }
 
-// --- KPIs gerais (independem de filtros, mostram visão geral) ---
-$kpis = ['total' => 0, 'em_aberto_qtd' => 0, 'em_aberto_valor' => 0, 'inadimplentes_qtd' => 0, 'inadimplentes_valor' => 0, 'recebidos_valor' => 0];
-try {
-    $kpis['total'] = (int) $pdo->query("SELECT COUNT(*) FROM recebiveis")->fetchColumn();
-
-    $row = $pdo->query("
-        SELECT COUNT(*) AS qtd, COALESCE(SUM(valor_original), 0) AS valor
-        FROM recebiveis
-        WHERE status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido')
-    ")->fetch(PDO::FETCH_ASSOC);
-    $kpis['em_aberto_qtd']   = (int) ($row['qtd'] ?? 0);
-    $kpis['em_aberto_valor'] = (float) ($row['valor'] ?? 0);
-
-    $row = $pdo->query("
-        SELECT COUNT(*) AS qtd, COALESCE(SUM(valor_original), 0) AS valor
-        FROM recebiveis
-        WHERE status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido')
-        AND data_vencimento < CURDATE()
-    ")->fetch(PDO::FETCH_ASSOC);
-    $kpis['inadimplentes_qtd']   = (int) ($row['qtd'] ?? 0);
-    $kpis['inadimplentes_valor'] = (float) ($row['valor'] ?? 0);
-
-    $kpis['recebidos_valor'] = (float) $pdo->query("
-        SELECT COALESCE(SUM(valor_original), 0)
-        FROM recebiveis
-        WHERE status IN ('Recebido', 'Compensado', 'Totalmente Compensado')
-        AND data_vencimento >= DATE_SUB(CURDATE(), INTERVAL 12 MONTH)
-    ")->fetchColumn();
-} catch (PDOException $e) { /* ignora */ }
-
-// --- Helpers de Formatação HTML ---
-function formatHtmlCurrency($value) { return 'R$ ' . number_format($value ?? 0, 2, ',', '.'); }
-function moedaCompact($v) {
-    $v = (float)$v;
-    if ($v >= 1000000) return 'R$ ' . number_format($v / 1000000, 2, ',', '.') . ' mi';
-    if ($v >= 10000)   return 'R$ ' . number_format($v / 1000, 1, ',', '.') . ' mil';
-    return formatHtmlCurrency($v);
+function linkOrdem(array $f, string $col, string $rotulo): string
+{
+    $ativa = $f['sort'] === $col;
+    $dir = $ativa && $f['dir'] === 'asc' ? 'desc' : 'asc';
+    $seta = $ativa ? ($f['dir'] === 'asc' ? ' <i class="bi bi-arrow-up"></i>' : ' <i class="bi bi-arrow-down"></i>') : '';
+    return '<a class="ord' . ($ativa ? ' ativa' : '') . '" href="' . htmlspecialchars(urlRec($f, ['sort' => $col, 'dir' => $dir])) . '">' . $rotulo . $seta . '</a>';
 }
 
-function formatHtmlDate($value) {
-  if(!$value) return '-';
-  try {
-    return (new DateTime($value))->format('d/m/Y');
-  } catch(Exception $e){
-    return '-';
-  }
+function prazoHtml(array $r, string $hoje): string
+{
+    $st = $r['status_real'];
+    if ($st === 'Recebido') return '<span class="rel ok"><i class="bi bi-check-circle"></i> pago ' . diaMes($r['data_recebimento']) . '</span>';
+    if ($st === 'Perdido') return '<span class="rel bad"><i class="bi bi-x-octagon"></i> perda' . ($r['data_perda'] ? ' ' . diaMes($r['data_perda']) : '') . '</span>';
+    if (in_array($st, ['Compensado', 'Totalmente Compensado'], true)) return '<span class="rel">compensado</span>';
+    $d = recebiveis_dias($r['data_vencimento'], $hoje);
+    if ($d < 0) return '<span class="venc-pill atraso">' . abs($d) . ' dias de atraso</span>';
+    if ($d === 0) return '<span class="venc-pill soon">vence hoje</span>';
+    if ($d <= 7) return '<span class="venc-pill soon">em ' . $d . ' dias</span>';
+    return '<span class="rel">em ' . $d . ' dias</span>';
 }
 
-function formatHtmlStatus($recebivel, $data_recebimento = null) {
-    $status = $recebivel['status_real'] ?? $recebivel['status'] ?? 'Em Aberto';
-    $percentual = $recebivel['percentual_compensado'] ?? 0;
-    
-    // Dieta de cor: pills suaves. Cor só onde comunica desfecho — verde = recebido,
-    // vermelho = problema. Os demais estados ficam neutros (a urgência de prazo já
-    // aparece na coluna Vencimento, evitando excesso de cor no Status).
-    $pillClass = 's-neutro'; $tooltip = 'Aguardando ação ou recebimento';
-    switch ($status) {
-        case 'Em Aberto': $pillClass = 's-neutro'; $tooltip = 'Aguardando ação ou recebimento'; break;
-        case 'Recebido':
-            $pillClass = 's-recebido';
-            $tooltip = 'Recebimento confirmado';
-            if (!empty($data_recebimento)) {
-                $tooltip .= ' em ' . formatHtmlDate($data_recebimento);
-            }
-            break;
-        case 'Problema': $pillClass = 's-problema'; $tooltip = 'Problema no recebimento'; break;
-        case 'Perdido':
-            $pillClass = 's-problema';
-            $tooltip = 'Perda' . (!empty($recebivel['data_perda']) ? ' em ' . formatHtmlDate($recebivel['data_perda']) : '')
-                     . (!empty($recebivel['motivo_perda']) ? ': ' . $recebivel['motivo_perda'] : '');
-            break;
-        case 'Compensado':
-        case 'Totalmente Compensado': $pillClass = 's-neutro'; $tooltip = 'Valor totalmente compensado em encontro de contas'; break;
-        case 'Parcialmente Compensado': $pillClass = 's-neutro'; $tooltip = "Valor parcialmente compensado ({$percentual}%)"; break;
+/** Valor principal + linha de contexto (face, juros, saldo). Devolve [html, valorParaReceber]. */
+function valorHtml(array $r, string $hoje): array
+{
+    $face = (float) $r['valor_original'];
+    $st = $r['status_real'];
+    if (recebiveis_aberto($st) && $r['data_vencimento'] < $hoje) {
+        $c = calcularValorCorrigido($face, $r['data_vencimento']);
+        $tip = 'Juros ' . brl($c['valor_juros']) . ' + multa ' . brl($c['valor_multa']) . ' por ' . $c['dias_atraso'] . ' dias de atraso';
+        return ['<div class="v-main bad" title="' . $tip . '">' . brl($c['valor_corrigido']) . '</div><div class="v-sub">face ' . brl($face) . '</div>', $c['valor_corrigido']];
     }
-
-    $statusText = $status;
-    if ($status === 'Parcialmente Compensado') {
-        $statusText .= " ({$percentual}%)";
+    $recebido = is_numeric($r['valor_recebido'] ?? null) ? (float) $r['valor_recebido'] : null;
+    if ($st === 'Recebido' && $recebido !== null && abs($recebido - $face) > 0.01) {
+        $dif = $recebido - $face;
+        $sub = $dif > 0 ? '+' . brl($dif) . ' de juros' : '−' . brl(-$dif) . ' de desconto';
+        return ['<div class="v-main">' . brl($recebido) . '</div><div class="v-sub ' . ($dif > 0 ? 'ok' : '') . '">' . $sub . '</div>', $face];
     }
-
-    // Se for "Recebido" e tiver data, usar tooltip customizado
-    if ($status === 'Recebido' && !empty($data_recebimento)) {
-        return '<div class="tooltip-wrapper">
-                    <span class="status-pill ' . $pillClass . '">' . htmlspecialchars($statusText) . '</span>
-                    <span class="tooltip-text">' . htmlspecialchars($tooltip) . '</span>
-                </div>';
+    if ($st === 'Parcialmente Compensado') {
+        return ['<div class="v-main">' . brl($r['saldo_disponivel']) . '</div><div class="v-sub">de ' . brl($face) . '</div>', (float) $r['saldo_disponivel']];
     }
-
-    // Para outros casos, usar tooltip padrão
-    return '<span class="status-pill ' . $pillClass . '" title="' . htmlspecialchars($tooltip) . '">' . htmlspecialchars($statusText) . '</span>';
+    return ['<div class="v-main' . ($st === 'Perdido' ? ' muted' : '') . '">' . brl($face) . '</div>', $face];
 }
 
-function getTableRowClass($status, $data_vencimento = null) {
-    // Linhas não têm mais cor de fundo por status (usam zebra). Urgência e status
-    // são comunicados por pills nas colunas Vencimento e Status.
+function etiquetaHtml(array $r): string
+{
+    if ($r['status_real'] === 'Problema') return ' <span class="status-pill s-problema">Problema</span>';
+    if ($r['status_real'] === 'Parcialmente Compensado') return ' <span class="status-pill s-neutro">' . (int) $r['percentual_compensado'] . '% compensado</span>';
     return '';
 }
 
-// Helper function para links de ordenação
-function getRecebivelSortLink($column, $text, $currentSort, $currentDir, $currentFilters) {
-    $newDir = ($currentSort === $column && $currentDir === 'asc') ? 'desc' : 'asc';
-    $icon = '';
-    if ($currentSort === $column) {
-        $icon = $currentDir === 'asc' ? ' ▲' : ' ▼';
+/** Botão "Recebido" (para o que está aberto) + menu ⋯ com o resto. */
+function acoesHtml(array $r, float $valorReceber, string $hoje): string
+{
+    $id = (int) $r['id'];
+    $st = $r['status_real'];
+    $aberto = recebiveis_aberto($st);
+    $receber = 'class="dropdown-item update-status-btn" data-id="' . $id . '" data-status="Recebido" data-valor-original="' . (float) $r['valor_original'] . '" data-valor-corrigido="' . $valorReceber . '"';
+    $itens = [];
+    if ($st === 'Em Aberto' || $st === 'Parcialmente Compensado') {
+        $itens[] = '<button type="button" class="dropdown-item update-status-btn" data-id="' . $id . '" data-status="Problema"><i class="bi bi-exclamation-triangle"></i> Marcar com problema</button>';
     }
-    $filterParams = http_build_query($currentFilters);
-    return "<a href=\"?sort=$column&dir=$newDir&$filterParams\">" . htmlspecialchars($text) . $icon . "</a>";
+    if ($st === 'Problema') {
+        $itens[] = '<button type="button" class="dropdown-item update-status-btn" data-id="' . $id . '" data-status="Em Aberto"><i class="bi bi-arrow-counterclockwise"></i> Tirar o problema</button>';
+    }
+    if ($aberto && $r['data_vencimento'] < $hoje) {
+        $desc = 'Parcela #' . $id . ' · ' . ($r['sacado_nome'] ?? '') . ' · ' . brl($r['valor_original']) . ' · venc. ' . dataBr($r['data_vencimento']);
+        $itens[] = '<button type="button" class="dropdown-item text-danger" data-perda-recebivel="' . $id . '" data-perda-descricao="' . htmlspecialchars($desc) . '"><i class="bi bi-x-octagon"></i> Marcar como perda</button>';
+    }
+    if ($st === 'Recebido') {
+        $itens[] = '<button type="button" class="dropdown-item update-status-btn" data-id="' . $id . '" data-status="Em Aberto"><i class="bi bi-arrow-counterclockwise"></i> Desfazer recebimento</button>';
+    }
+    if ($st === 'Perdido') {
+        $itens[] = '<button type="button" ' . $receber . '><i class="bi bi-check-lg"></i> Recebeu (recuperou a perda)</button>';
+        $itens[] = '<button type="button" class="dropdown-item" data-estornar-perda="' . $id . '" data-confirm="Desfazer a perda? A parcela volta para Em aberto e para a inadimplência." data-confirm-title="Desfazer perda"><i class="bi bi-arrow-counterclockwise"></i> Desfazer perda</button>';
+    }
+    $itens[] = ($itens ? '<div class="dropdown-divider"></div>' : '') . '<a class="dropdown-item" href="detalhes_operacao.php?id=' . (int) $r['operacao_id'] . '"><i class="bi bi-box-arrow-up-right"></i> Ver operação ' . (int) $r['operacao_id'] . '</a>';
+
+    $btn = $aberto ? '<button type="button" ' . str_replace('dropdown-item', 'btn btn-sm btn-outline-success btn-receber', $receber) . '><i class="bi bi-check-lg"></i> Recebido</button>' : '';
+    return $btn . '<div class="dropdown"><button type="button" class="btn btn-sm btn-light btn-mais" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Mais ações da parcela ' . $id . '"><i class="bi bi-three-dots"></i></button>'
+        . '<div class="dropdown-menu dropdown-menu-end">' . implode('', $itens) . '</div></div>';
 }
 
-// Monta array com filtros atuais para usar nos links (excluindo page)
-$current_filters_for_links = [
-    'quick_filter' => $quick_filter,
-    'status' => $filtro_status,
-    'tipo_pagamento' => $filtro_tipo_pagamento,
-    'tipo_operacao' => $filtro_tipo_operacao,
-    'data_inicio' => $filtro_data_inicio,
-    'data_fim' => $filtro_data_fim,
-    'search' => $search,
-    'per_page' => $items_per_page
+$ABAS_TELA = [
+    'receber'   => ['bi-hourglass-split', 'A receber'],
+    'recebidos' => ['bi-check-circle', 'Recebidos'],
+    'perdas'    => ['bi-x-octagon', 'Perdas'],
+    'todos'     => ['bi-list-ul', 'Todos'],
 ];
-// Monta array com filtros + sort/dir para usar nos links de paginação
-$current_filters_for_pagination = $current_filters_for_links + ['sort' => $sort, 'dir' => $dir];
+$FAIXAS = ['atrasadas' => ['Atrasadas', 'bad'], 'hoje' => ['Vence hoje', 'warn'], 'semana' => ['Próximos 7 dias', 'warn'], 'depois' => ['Depois', '']];
+$PRAZOS = ['todos' => 'Todas', 'atrasadas' => 'Atrasadas', 'hoje' => 'Vence hoje', 'semana' => 'Próximos 7 dias', 'a_vencer' => 'Todas a vencer'];
+// Faixas só fazem sentido na ordem de vencimento crescente
+$comFaixas = $f['aba'] === 'receber' && $f['sort'] === 'data_vencimento' && $f['dir'] === 'asc';
+$exportQuery = http_build_query(array_diff_key($f, ['page' => 1, 'per_page' => 1, 'sort' => 1, 'dir' => 1]));
+$temFiltro = $f['tipo'] !== '' || $f['search'] !== '' || $f['data_inicio'] !== '' || $f['data_fim'] !== '' || $f['prazo'] !== 'todos' || $f['situacao'] !== '';
 
-?>
-<?php
 $pageTitle = 'Recebíveis';
 require_once 'head.php';
 ?>
     <style>
-        /* Estilos específicos da página (tokens e componentes base vêm de theme.css) */
-        body { font-size: 0.95rem; }
+        /* Faixa de totais da aba: escopo dito no rótulo */
+        .rec-totais { display: flex; flex-wrap: wrap; gap: 10px 40px; padding: 12px 16px; background: var(--app-surface-2); border-bottom: 1px solid var(--app-border); }
+        .rec-total { display: flex; flex-direction: column; line-height: 1.25; }
+        .rec-total .tl { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--app-neutral); }
+        .rec-total .tv { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .rec-total .tm { font-size: .76rem; color: var(--app-neutral); }
+        .rec-total.bad .tl, .rec-total.bad .tv { color: var(--app-danger); }
+        .rec-total.ok .tl { color: var(--app-profit); }
 
-        /* Filtros avançados (collapse) — específico desta página */
-        .filter-form-card {
-            background: var(--surface); border: 1px solid var(--border);
-            border-radius: 14px; margin-bottom: 18px;
-        }
-        .filter-form-card .head {
-            padding: 12px 16px; border-bottom: 1px solid var(--border);
-            background: var(--surface-2); font-weight: 600; font-size: 0.9rem;
-        }
-        .filter-form-card .body { padding: 16px; }
-        .form-label-strong {
-            font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em;
-            color: var(--neutral); font-weight: 600; margin-bottom: 4px; display: block;
-        }
-        .check-group {
-            border: 1px solid var(--border); border-radius: 8px;
-            padding: 8px 10px; background: var(--surface);
-            display: flex; flex-wrap: wrap; gap: 4px 12px;
-        }
-        .check-group .form-check { margin: 0; }
-        .check-group .form-check-label { font-size: 0.85rem; }
+        /* Lista: vencimento | devedor e operação | valor | ações */
+        .rec-table { width: 100%; border-collapse: collapse; }
+        .rec-table th { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--app-neutral); padding: 9px 12px; border-bottom: 1px solid var(--app-border); white-space: nowrap; }
+        .rec-table th .ord { color: inherit; text-decoration: none; }
+        .rec-table th .ord.ativa, .rec-table th .ord:hover { color: var(--app-info); }
+        .rec-table td { padding: 10px 12px; border-bottom: 1px solid var(--app-border); vertical-align: middle; }
+        .rec-table tbody tr:not(.faixa):hover td { background: #fafbfd; }
+        .rec-table .c-ck { width: 36px; }
+        .rec-table .c-venc { width: 140px; white-space: nowrap; }
+        .rec-table .c-valor { text-align: right; width: 1%; white-space: nowrap; }
+        .rec-table .c-acoes { width: 1%; white-space: nowrap; }
+        .acoes-wrap { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+        .rec-nome { font-weight: 600; overflow-wrap: anywhere; }
+        .rec-nome .status-pill { font-size: .68rem; padding: 1px 8px; vertical-align: 1px; margin-left: 4px; }
+        .rec-sub { font-size: .78rem; color: var(--app-neutral); overflow-wrap: anywhere; }
+        .rec-sub a { text-decoration: none; font-weight: 600; }
+        .rec-sub a:hover { text-decoration: underline; }
+        .v-main { font-weight: 700; font-variant-numeric: tabular-nums; }
+        .v-main.bad { color: var(--app-danger); }
+        .v-main.muted { color: var(--app-neutral); text-decoration: line-through; }
+        .v-sub { font-size: .76rem; color: var(--app-neutral); font-variant-numeric: tabular-nums; }
+        .v-sub.ok { color: var(--app-profit); }
+        .rel { font-size: .78rem; color: var(--app-neutral); white-space: nowrap; }
+        .rel.ok { color: var(--app-profit); }
+        .rel.bad { color: var(--app-danger); }
+        .venc-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+        .venc-pill.atraso { background: var(--app-danger-soft); color: var(--app-danger); }
+        .venc-pill.soon { background: var(--app-warn-soft); color: var(--app-warn); }
+        .btn-receber { font-weight: 600; }
+        .btn-mais { color: var(--app-neutral); border: 1px solid var(--app-border); }
+        .dropdown-item i { width: 1.2em; display: inline-block; }
 
-        /* Variante extra de chip ativo usada por esta página */
-        .filter-chip.active.f-danger { background: var(--danger-soft); color: var(--danger); border-color: #f5b7be; }
-        .filter-chip.btn-add {
-            background: var(--surface-2); color: var(--neutral);
-            border: 1px dashed var(--border);
-        }
-        .filter-chip.btn-add:hover { color: var(--info); border-color: var(--info); }
+        /* Cabeçalho de faixa: subtotal alinhado na coluna Valor */
+        .faixa td { padding: 16px 12px 6px; background: #fff; border-bottom: 1px solid var(--app-border); }
+        .faixa .ft { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--app-ink); }
+        .faixa .ft.bad { color: var(--app-danger); }
+        .faixa .ft.warn { color: var(--app-warn); }
+        .faixa .fq { font-size: .76rem; color: var(--app-neutral); margin-left: 8px; }
+        .faixa .c-valor { font-size: .82rem; font-weight: 700; color: var(--app-neutral); font-variant-numeric: tabular-nums; }
 
-        /* Ajustes específicos da tabela de recebíveis */
-        .data-table th.text-center,
-        .data-table th.text-end,
-        .data-table td.text-center,
-        .data-table td.text-end { width: 1%; white-space: nowrap; }
-        .data-table tbody td.nowrap { white-space: nowrap; }
-        .data-table .num { white-space: nowrap; }
-        .data-table tfoot td {
-            background: var(--surface-2); font-weight: 700;
-            border-top: 2px solid var(--border);
-            padding: 10px 8px; font-size: 0.82rem;
-        }
-        /* Sem cor de fundo por status: as linhas usam zebra (theme.css).
-           Urgência de vencimento vira um pill em destaque na coluna Vencimento. */
-        .venc-pill {
-            display: inline-block;
-            padding: 1px 9px;
-            border-radius: 999px;
-            font-size: 0.7rem;
-            font-weight: 700;
-            white-space: nowrap;
-            margin-top: 2px;
-        }
-        .venc-pill.atraso { background: var(--danger-soft); color: var(--danger); }
-        .venc-pill.soon   { background: var(--warn-soft);   color: var(--warn); }
+        .rec-bulk-bar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--app-info-soft); border-bottom: 1px solid var(--app-border); flex-wrap: wrap; }
+        .busca-linha { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .busca-linha .form-control[type=search] { flex: 1 1 240px; min-width: 0; }
+        .busca-linha .periodo { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: .82rem; color: var(--app-neutral); }
+        .busca-linha .periodo .form-control { width: 150px; }
+        .pasta-aba .s b { font-weight: 700; color: var(--app-danger); }
 
-        /* Rodapé de totais: barra com rótulos claros em vez de números empilhados */
-        td.totals-foot { padding: 0 !important; background: var(--surface-2); border-top: 2px solid var(--border); }
-        .totals-bar {
-            display: flex; align-items: center; justify-content: space-between;
-            gap: 12px 24px; flex-wrap: wrap; padding: 12px 18px;
+        @media (max-width: 767.98px) {
+            .pasta-aba .s .x { display: none; }
+            .pasta-aba .t { white-space: nowrap; }
+            .pasta-aba { padding: 8px 6px; }
+            .busca-linha .periodo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 8px; width: 100%; }
+            .busca-linha .periodo .form-control { width: 100%; }
+            /* Tabela vira cartão: nome em cima, vencimento × valor, ações embaixo */
+            .rec-table thead { display: none; }
+            .rec-table, .rec-table tbody, .rec-table tr, .rec-table td { display: block; width: 100%; }
+            .rec-table tbody tr:not(.faixa) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; padding: 12px; border-bottom: 1px solid var(--app-border); }
+            .rec-table tbody tr:not(.faixa) td { border: 0; padding: 0; width: auto; }
+            .rec-table td.c-ck { grid-row: 1 / span 3; }
+            .rec-table td.c-quem { grid-column: 2 / 4; grid-row: 1; }
+            .rec-table td.c-venc { grid-column: 2; grid-row: 2; }
+            .rec-table td.c-valor { grid-column: 3; grid-row: 2; }
+            .rec-table td.c-acoes { grid-column: 2 / 4; grid-row: 3; }
+            .faixa { display: flex !important; justify-content: space-between; align-items: baseline; padding: 14px 12px 6px; border-bottom: 1px solid var(--app-border); }
+            .faixa td { padding: 0; border: 0; width: auto !important; }
+            .faixa td:empty { display: none; }
         }
-        .totals-bar .totals-title {
-            font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em;
-            color: var(--neutral); font-weight: 700;
-        }
-        .totals-stats { display: flex; gap: 14px 32px; flex-wrap: wrap; }
-        .tstat { display: flex; flex-direction: column; line-height: 1.25; }
-        .tstat-label {
-            font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.03em;
-            color: var(--neutral); font-weight: 600; margin-bottom: 2px;
-        }
-        .tstat-value { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-        .tstat-meta .tstat-value { font-size: 0.9rem; font-weight: 600; color: var(--neutral); }
-
-        /* pill-tipo, status-pill (s-recebido/s-compensado) e .action-btn agora
-           vivem no theme.css (fonte única). Aqui ficam só estilos da tela. */
-
-        /* Barra de ações em massa */
-        .rec-bulk-bar {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 10px 18px;
-            background: var(--info-soft);
-            border-bottom: 1px solid var(--border);
-            flex-wrap: wrap;
-        }
-        .rec-bulk-bar .btn-link { text-decoration: none; }
-
-        /* Coluna de ações sticky à direita */
-        .acoes-col {
-            position: sticky; right: 0;
-            background-color: #fff;
-            box-shadow: -2px 0 5px rgba(0,0,0,0.05);
-            white-space: nowrap;
-        }
-        /* Coluna sticky acompanha a zebra das linhas (precisa de bg próprio por sobrepor). */
-        .data-table thead th.acoes-col { background: var(--surface-2); }
-        .data-table tfoot td.acoes-col { background: var(--surface-2); }
-        .data-table tbody tr:nth-child(odd)  td.acoes-col { background: #ffffff; }
-        .data-table tbody tr:nth-child(even) td.acoes-col { background: #f7f8fa; }
-        .data-table tbody tr:hover td.acoes-col { background: #eef2f8; }
-
-        /* Tooltip customizado (preservado — usado por status Recebido) */
-        .tooltip-wrapper { position: relative; display: inline-block; }
-        .tooltip-wrapper .tooltip-text {
-            visibility: hidden; width: auto; min-width: 220px; max-width: 300px;
-            background-color: #000 !important; color: #fff !important;
-            text-align: center; border-radius: 6px; padding: 10px 15px;
-            position: absolute; z-index: 1000; bottom: 125%; left: 50%;
-            transform: translateX(-50%); opacity: 0; transition: opacity 0.2s;
-            font-size: 0.75rem; white-space: normal;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.5); border: 1px solid #333;
-        }
-        .tooltip-wrapper .tooltip-text::after {
-            content: ""; position: absolute; top: 100%; left: 50%;
-            margin-left: -5px; border-width: 5px; border-style: solid;
-            border-color: #000 transparent transparent transparent;
-        }
-        .tooltip-wrapper:hover .tooltip-text { visibility: visible; opacity: 1; }
     </style>
 
     <div class="container-fluid px-3 px-md-4 mt-4 app-shell-width">
 
-        <!-- Toolbar -->
         <div class="page-toolbar">
             <div>
-                <h1>
-                    <i class="bi bi-list-check text-primary"></i>
-                    Recebíveis
-                    <span class="id-pill"><i class="bi bi-hash"></i><?php echo $kpis['total']; ?> registrados</span>
-                </h1>
-                <div class="text-muted small mt-1">Acompanhamento de títulos a receber, recebidos e em problema</div>
+                <h1><i class="bi bi-list-check text-primary"></i> Recebíveis</h1>
+                <div class="text-muted small mt-1">Todas as parcelas: o que falta entrar, o que já entrou e o que virou perda.</div>
             </div>
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <form method="GET" action="listar_recebiveis.php" class="d-flex gap-2">
-                    <input type="hidden" name="sort" value="<?php echo htmlspecialchars($sort); ?>">
-                    <input type="hidden" name="dir" value="<?php echo htmlspecialchars($dir); ?>">
-                    <?php if ($quick_filter !== 'todos'): ?>
-                        <input type="hidden" name="quick_filter" value="<?php echo htmlspecialchars($quick_filter); ?>">
-                    <?php endif; ?>
-                    <div class="input-group input-group-sm" style="width: 280px;">
-                        <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
-                        <input type="search" class="form-control" name="search"
-                               placeholder="Buscar ID, valor, cedente, sacado…"
-                               value="<?php echo htmlspecialchars($search); ?>">
-                        <?php if ($search !== ''): ?>
-                            <a href="?<?php echo http_build_query(['sort'=>$sort,'dir'=>$dir,'quick_filter'=>$quick_filter]); ?>"
-                               class="btn btn-outline-secondary" title="Limpar busca"><i class="bi bi-x-lg"></i></a>
+            <div class="d-flex gap-2 flex-wrap">
+                <?php if (in_array($f['aba'], ['receber', 'todos'], true)): ?>
+                <a href="exportar_ics.php?<?php echo htmlspecialchars($exportQuery); ?>" class="btn btn-outline-secondary btn-sm" title="Lembretes dos vencimentos em aberto para o calendário">
+                    <i class="bi bi-calendar-plus"></i> Agenda (.ics)
+                </a>
+                <?php endif; ?>
+                <a href="exportar_csv.php?<?php echo htmlspecialchars($exportQuery); ?>" class="btn btn-outline-secondary btn-sm" title="Esta lista em planilha">
+                    <i class="bi bi-file-earmark-spreadsheet"></i> Planilha (.csv)
+                </a>
+            </div>
+        </div>
+
+        <?php if ($erro): ?><div class="alert alert-danger"><?php echo htmlspecialchars($erro); ?></div><?php endif; ?>
+        <div id="status-feedback"></div>
+
+        <nav class="pasta-abas" aria-label="Situação das parcelas">
+            <?php foreach ($ABAS_TELA as $k => [$icone, $titulo]): ?>
+                <a class="pasta-aba <?php echo $f['aba'] === $k ? 'ativa' : ''; ?>" href="<?php echo htmlspecialchars(urlRec($f, ['aba' => $k, 'prazo' => 'todos', 'situacao' => '', 'sort' => 'data_vencimento', 'dir' => ''])); ?>" <?php echo $f['aba'] === $k ? 'aria-current="page"' : ''; ?>>
+                    <i class="bi <?php echo $icone; ?>"></i>
+                    <div>
+                        <div class="t"><?php echo $titulo; ?></div>
+                        <div class="s"><?php echo parcelasTxt($abas[$k]); ?><?php if ($k === 'receber' && $abas['atrasadas']): ?><span class="x"> · <b><?php echo $abas['atrasadas']; ?> atrasadas</b></span><?php endif; ?></div>
+                    </div>
+                </a>
+            <?php endforeach; ?>
+        </nav>
+
+        <div class="pasta-painel">
+            <div class="painel-filtros">
+                <?php if ($f['aba'] === 'receber'): ?>
+                    <div class="filtro-linha">
+                        <span class="rot">Prazo</span>
+                        <div class="opcoes">
+                            <?php foreach ($PRAZOS as $k => $rot): ?>
+                                <a class="filter-chip <?php echo $f['prazo'] === $k && $f['situacao'] === '' ? 'is-active' : ''; ?>" href="<?php echo htmlspecialchars(urlRec($f, ['prazo' => $k, 'situacao' => ''])); ?>"><?php echo $rot; ?></a>
+                            <?php endforeach; ?>
+                            <a class="filter-chip <?php echo $f['situacao'] === 'problema' ? 'is-active' : ''; ?>" href="<?php echo htmlspecialchars(urlRec($f, ['prazo' => 'todos', 'situacao' => 'problema'])); ?>"><i class="bi bi-exclamation-triangle"></i> Com problema</a>
+                        </div>
+                    </div>
+                <?php endif; ?>
+                <div class="filtro-linha">
+                    <span class="rot">Tipo</span>
+                    <div class="opcoes">
+                        <?php foreach (['' => 'Todos', 'emprestimo' => 'Empréstimo', 'antecipacao' => 'Antecipação'] as $k => $rot): ?>
+                            <a class="filter-chip <?php echo $f['tipo'] === $k ? 'is-active' : ''; ?>" href="<?php echo htmlspecialchars(urlRec($f, ['tipo' => $k])); ?>"><?php echo $rot; ?></a>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <form class="filtro-linha" method="GET" action="listar_recebiveis.php">
+                    <label class="rot" for="busca">Buscar</label>
+                    <div class="busca-linha">
+                        <?php foreach (['aba', 'prazo', 'situacao', 'tipo', 'sort', 'dir', 'per_page'] as $k): ?>
+                            <input type="hidden" name="<?php echo $k; ?>" value="<?php echo htmlspecialchars((string) $f[$k]); ?>">
+                        <?php endforeach; ?>
+                        <input type="search" class="form-control form-control-sm" id="busca" name="search" value="<?php echo htmlspecialchars($f['search']); ?>" placeholder="Devedor, cedente, nº da operação ou valor">
+                        <span class="periodo">
+                            <label for="data_inicio">vence de</label>
+                            <input type="date" class="form-control form-control-sm" id="data_inicio" name="data_inicio" value="<?php echo htmlspecialchars($f['data_inicio']); ?>">
+                            <label for="data_fim">até</label>
+                            <input type="date" class="form-control form-control-sm" id="data_fim" name="data_fim" value="<?php echo htmlspecialchars($f['data_fim']); ?>">
+                        </span>
+                        <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-search"></i> Filtrar</button>
+                        <?php if ($temFiltro): ?>
+                            <a class="btn btn-link btn-sm text-muted" href="<?php echo htmlspecialchars(urlRec(['aba' => $f['aba']] + recebiveis_filtros(['aba' => $f['aba']]))); ?>">Limpar filtros</a>
                         <?php endif; ?>
                     </div>
                 </form>
-                <a href="exportar_ics.php?<?php echo http_build_query($current_filters_for_links);?>"
-                   class="btn btn-outline-primary btn-sm" target="_blank" title="Exportar lembretes (.ics)">
-                    <i class="bi bi-calendar-plus"></i> .ics
-                </a>
-                <a href="exportar_csv.php?<?php echo http_build_query($current_filters_for_links);?>"
-                   class="btn btn-outline-success btn-sm" target="_blank" title="Exportar lista (.csv)">
-                    <i class="bi bi-file-earmark-spreadsheet"></i> .csv
-                </a>
             </div>
-        </div>
 
-        <!-- KPIs -->
-        <div class="kpi-strip">
-            <div class="kpi-card">
-                <div class="k-icon b-blue"><i class="bi bi-list-ol"></i></div>
-                <div class="k-label">Total cadastrados</div>
-                <div class="k-value"><?php echo $kpis['total']; ?></div>
-                <div class="k-trend">recebíveis no sistema</div>
-            </div>
-            <div class="kpi-card">
-                <div class="k-icon b-blue"><i class="bi bi-hourglass-split"></i></div>
-                <div class="k-label">Em aberto</div>
-                <div class="k-value"><?php echo moedaCompact($kpis['em_aberto_valor']); ?></div>
-                <div class="k-trend"><?php echo $kpis['em_aberto_qtd']; ?> a receber</div>
-            </div>
-            <div class="kpi-card">
-                <div class="k-icon b-danger"><i class="bi bi-exclamation-triangle-fill"></i></div>
-                <div class="k-label">Inadimplentes</div>
-                <div class="k-value"><?php echo moedaCompact($kpis['inadimplentes_valor']); ?></div>
-                <div class="k-trend"><?php echo $kpis['inadimplentes_qtd']; ?> vencidos</div>
-            </div>
-            <div class="kpi-card">
-                <div class="k-icon b-green"><i class="bi bi-check-circle-fill"></i></div>
-                <div class="k-label">Recebidos (12m)</div>
-                <div class="k-value"><?php echo moedaCompact($kpis['recebidos_valor']); ?></div>
-                <div class="k-trend">total liquidado</div>
-            </div>
-        </div>
-
-        <!-- Filtros rápidos (chips) -->
-        <?php
-        $quickLink = function($k) {
-            $params = [];
-            if ($k !== 'todos') $params['quick_filter'] = $k;
-            return 'listar_recebiveis.php' . (empty($params) ? '' : '?' . http_build_query($params));
-        };
-        ?>
-        <div class="filter-bar">
-            <span class="filter-label">Filtros rápidos:</span>
-            <a href="<?php echo $quickLink('todos'); ?>" class="filter-chip <?php echo $quick_filter === 'todos' ? 'active' : ''; ?>">Todos</a>
-            <a href="<?php echo $quickLink('a_receber'); ?>" class="filter-chip <?php echo $quick_filter === 'a_receber' ? 'active' : ''; ?>">A receber</a>
-            <a href="<?php echo $quickLink('vencendo_hoje'); ?>" class="filter-chip <?php echo $quick_filter === 'vencendo_hoje' ? 'active f-warn' : ''; ?>">Vencendo hoje</a>
-            <a href="<?php echo $quickLink('vencendo_7_dias'); ?>" class="filter-chip <?php echo $quick_filter === 'vencendo_7_dias' ? 'active f-warn' : ''; ?>">Vence em 7 dias</a>
-            <a href="<?php echo $quickLink('inadimplentes'); ?>" class="filter-chip <?php echo $quick_filter === 'inadimplentes' ? 'active f-danger' : ''; ?>">Inadimplentes</a>
-            <a href="<?php echo $quickLink('problemas'); ?>" class="filter-chip <?php echo $quick_filter === 'problemas' ? 'active f-danger' : ''; ?>">Problemas</a>
-            <a href="<?php echo $quickLink('recebidos'); ?>" class="filter-chip <?php echo $quick_filter === 'recebidos' ? 'active f-green' : ''; ?>">Recebidos</a>
-            <a href="<?php echo $quickLink('perdas'); ?>" class="filter-chip <?php echo $quick_filter === 'perdas' ? 'active f-danger' : ''; ?>">Perdas</a>
-            <button class="filter-chip btn-add ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#filtrosCollapse">
-                <i class="bi bi-funnel"></i> Filtros avançados
-            </button>
-        </div>
-
-        <!-- Filtros avançados (collapse) -->
-        <div class="collapse" id="filtrosCollapse">
-            <div class="filter-form-card">
-                <div class="head"><i class="bi bi-funnel"></i> Filtros avançados</div>
-                <div class="body">
-                    <form method="GET" action="listar_recebiveis.php">
-                        <input type="hidden" name="sort" value="<?php echo htmlspecialchars($sort); ?>">
-                        <input type="hidden" name="dir" value="<?php echo htmlspecialchars($dir); ?>">
-                        <input type="hidden" name="search" value="<?php echo htmlspecialchars($search); ?>">
-                        <?php if ($quick_filter !== 'todos'): ?>
-                            <input type="hidden" name="quick_filter" value="<?php echo htmlspecialchars($quick_filter); ?>">
-                        <?php endif; ?>
-
-                        <div class="row g-3">
-                            <div class="col-md-4">
-                                <label class="form-label-strong">Status</label>
-                                <div class="check-group">
-                                    <?php
-                                    $status_options = ['Em Aberto', 'Recebido', 'Problema', 'Parcialmente Compensado', 'Totalmente Compensado'];
-                                    foreach ($status_options as $status_option):
-                                        $checked = in_array($status_option, $filtro_status) ? 'checked' : '';
-                                        $sid = 'st_' . md5($status_option);
-                                    ?>
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="checkbox" name="status[]"
-                                                   value="<?php echo htmlspecialchars($status_option); ?>"
-                                                   id="<?php echo $sid; ?>" <?php echo $checked; ?>>
-                                            <label class="form-check-label" for="<?php echo $sid; ?>">
-                                                <?php echo htmlspecialchars($status_option); ?>
-                                            </label>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label-strong">Tipo de pagamento</label>
-                                <div class="check-group">
-                                    <?php foreach (['direto'=>'Direto','escrow'=>'Escrow','indireto'=>'Indireto'] as $val => $lab):
-                                        $checked = in_array($val, $filtro_tipo_pagamento) ? 'checked' : '';
-                                    ?>
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="checkbox" name="tipo_pagamento[]"
-                                                   value="<?php echo $val; ?>" id="tp_<?php echo $val; ?>" <?php echo $checked; ?>>
-                                            <label class="form-check-label" for="tp_<?php echo $val; ?>"><?php echo $lab; ?></label>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label-strong">Tipo de operação</label>
-                                <div class="check-group">
-                                    <?php foreach (['antecipacao'=>'Antecipação','emprestimo'=>'Empréstimo'] as $val => $lab):
-                                        $checked = in_array($val, $filtro_tipo_operacao) ? 'checked' : '';
-                                    ?>
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="checkbox" name="tipo_operacao[]"
-                                                   value="<?php echo $val; ?>" id="to_<?php echo $val; ?>" <?php echo $checked; ?>>
-                                            <label class="form-check-label" for="to_<?php echo $val; ?>"><?php echo $lab; ?></label>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <label for="data_inicio" class="form-label-strong">Vencimento de</label>
-                                <input type="date" name="data_inicio" id="data_inicio" class="form-control" value="<?php echo htmlspecialchars($filtro_data_inicio); ?>">
-                            </div>
-                            <div class="col-md-3">
-                                <label for="data_fim" class="form-label-strong">Vencimento até</label>
-                                <input type="date" name="data_fim" id="data_fim" class="form-control" value="<?php echo htmlspecialchars($filtro_data_fim); ?>">
-                            </div>
-                            <div class="col-md-3">
-                                <label for="per_page" class="form-label-strong">Itens por página</label>
-                                <select name="per_page" id="per_page" class="form-select">
-                                    <?php foreach ($items_per_page_options as $option): ?>
-                                        <option value="<?php echo $option; ?>" <?php echo ($items_per_page == $option) ? 'selected' : ''; ?>><?php echo $option; ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                        </div>
-                        <div class="mt-3">
-                            <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i> Aplicar filtros</button>
-                            <a href="?<?php echo http_build_query(['sort'=>$sort,'dir'=>$dir,'search'=>$search]); ?>"
-                               class="btn btn-outline-secondary"><i class="bi bi-x-circle"></i> Limpar</a>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-
-        <div id="status-feedback" class="mt-2 mb-3" style="min-height: 1.5em;"></div>
-        <?php if (empty($recebiveis) && $total_results == 0 && empty($filtro_status) && empty($filtro_tipo_pagamento) && empty($filtro_data_inicio) && empty($filtro_data_fim) && empty($search) && $quick_filter === 'todos'): ?>
-            <div class="empty-state">
-                <i class="bi bi-inbox"></i>
-                <h4 class="mt-3 text-muted">Nenhum recebível registrado</h4>
-                <p>Os recebíveis aparecem aqui quando você cria operações.</p>
-            </div>
-        <?php elseif (empty($recebiveis)): ?>
-            <div class="empty-state">
-                <i class="bi bi-search"></i>
-                <h4 class="mt-3 text-muted">Nenhum resultado</h4>
-                <p>Não encontramos recebíveis para os filtros/busca atuais.</p>
-                <a href="listar_recebiveis.php" class="btn btn-outline-primary"><i class="bi bi-x-circle"></i> Limpar filtros</a>
-            </div>
-        <?php else: ?>
-            <div class="data-table-wrap">
-                <div class="data-table-head">
-                    <h3>Resultado</h3>
-                    <div class="meta">
-                        <strong><?php echo $total_results; ?></strong> recebíve<?php echo $total_results === 1 ? 'l' : 'is'; ?>
+            <div class="rec-totais">
+                <?php if ($f['aba'] === 'receber' || $f['aba'] === 'todos'): ?>
+                    <div class="rec-total">
+                        <span class="tl">Falta receber <?php echo $f['aba'] === 'todos' ? 'nesta lista' : 'nesta aba'; ?></span>
+                        <span class="tv"><?php echo brl($resumo['falta_atual']); ?></span>
+                        <span class="tm">com juros de hoje · face <?php echo brl($resumo['falta_face']); ?></span>
                     </div>
+                    <div class="rec-total <?php echo $resumo['atrasado_qtd'] ? 'bad' : ''; ?>">
+                        <span class="tl">Atrasado</span>
+                        <span class="tv"><?php echo brl($resumo['atrasado_atual']); ?></span>
+                        <span class="tm"><?php echo parcelasTxt($resumo['atrasado_qtd']); ?></span>
+                    </div>
+                    <div class="rec-total">
+                        <span class="tl">A vencer</span>
+                        <span class="tv"><?php echo brl($resumo['a_vencer']); ?></span>
+                        <span class="tm"><?php echo parcelasTxt($resumo['a_vencer_qtd']); ?></span>
+                    </div>
+                <?php endif; ?>
+                <?php if ($f['aba'] === 'recebidos' || $f['aba'] === 'todos'): ?>
+                    <div class="rec-total ok">
+                        <span class="tl">Já recebido <?php echo $f['aba'] === 'todos' ? 'nesta lista' : 'nesta aba'; ?></span>
+                        <span class="tv"><?php echo brl($resumo['recebido']); ?></span>
+                        <span class="tm"><?php echo parcelasTxt($resumo['recebido_qtd']); ?></span>
+                    </div>
+                <?php endif; ?>
+                <?php if ($f['aba'] === 'perdas' || ($f['aba'] === 'todos' && $resumo['perdido'] > 0)): ?>
+                    <div class="rec-total bad">
+                        <span class="tl">Perdido <?php echo $f['aba'] === 'todos' ? 'nesta lista' : 'nesta aba'; ?></span>
+                        <span class="tv"><?php echo brl($resumo['perdido']); ?></span>
+                        <span class="tm">valor de face</span>
+                    </div>
+                <?php endif; ?>
+            </div>
+
+            <?php if (!$recebiveis): ?>
+                <div class="empty-state">
+                    <i class="bi bi-<?php echo $temFiltro ? 'search' : 'inbox'; ?>"></i>
+                    <h4 class="mt-3 text-muted"><?php echo $temFiltro ? 'Nenhuma parcela com esses filtros' : 'Nenhuma parcela nesta aba'; ?></h4>
+                    <?php if ($temFiltro): ?>
+                        <a href="<?php echo htmlspecialchars(urlRec(['aba' => $f['aba']] + recebiveis_filtros(['aba' => $f['aba']]))); ?>" class="btn btn-outline-primary btn-sm"><i class="bi bi-x-circle"></i> Limpar filtros</a>
+                    <?php else: ?>
+                        <p>As parcelas aparecem aqui quando você registra operações.</p>
+                    <?php endif; ?>
                 </div>
+            <?php else: ?>
                 <div id="recBulkBar" class="rec-bulk-bar" style="display:none;">
-                    <span><strong id="recBulkCount">0</strong> selecionado(s)</span>
-                    <button type="button" class="btn btn-success btn-sm" id="recBulkReceber"><i class="bi bi-check-lg"></i> Marcar como recebido</button>
+                    <span><strong id="recBulkCount">0</strong> selecionada(s)</span>
+                    <button type="button" class="btn btn-success btn-sm" id="recBulkReceber"><i class="bi bi-check-lg"></i> Marcar como recebidas</button>
                     <button type="button" class="btn btn-link btn-sm text-muted p-0 ms-1" id="recBulkClear">Limpar seleção</button>
                     <span id="recBulkProgress" class="small text-muted ms-auto"></span>
                 </div>
-                <div class="table-responsive">
-                    <table class="data-table">
-                        <thead>
-                          <tr>
-                              <th class="text-center" style="width:36px;"><input class="form-check-input" type="checkbox" id="recSelectAll" title="Selecionar todos os recebíveis acionáveis"></th>
-                              <th class="text-center"><?php echo getRecebivelSortLink('operacao_id', 'ID Op.', $sort, $dir, $current_filters_for_links); ?></th>
-                              <th class="text-center"><?php echo getRecebivelSortLink('id', 'Id Rec.', $sort, $dir, $current_filters_for_links); ?></th>
-                              <th><?php echo getRecebivelSortLink('cedente_nome', 'Cedente', $sort, $dir, $current_filters_for_links); ?></th>
-                              <th><?php echo getRecebivelSortLink('sacado_nome', 'Sacado', $sort, $dir, $current_filters_for_links); ?></th>
-                              <th class="text-center"><?php echo getRecebivelSortLink('data_operacao', 'Data Op.', $sort, $dir, $current_filters_for_links); ?></th>
-                              <th class="text-center"><?php echo getRecebivelSortLink('tipo_pagamento', 'Pagto', $sort, $dir, $current_filters_for_links); ?></th>
-                              <th class="text-center"><?php echo getRecebivelSortLink('tipo_operacao', 'Tipo', $sort, $dir, $current_filters_for_links); ?></th>
-                              <th class="text-center">Tipo Rec.</th>
-                              <th class="text-center"><?php echo getRecebivelSortLink('data_vencimento', 'Vencimento', $sort, $dir, $current_filters_for_links); ?></th>
-                              <th class="text-end"><?php echo getRecebivelSortLink('valor_original', 'Valor', $sort, $dir, $current_filters_for_links); ?></th>
-                              <th class="text-center"><?php echo getRecebivelSortLink('status', 'Status', $sort, $dir, $current_filters_for_links); ?></th>
-                              <th class="text-center acoes-col">Ações</th>
-                          </tr>
-                      </thead>
-                    <tbody>
-                        <?php
-                        foreach ($recebiveis as $r):
-                        ?>
-                            <?php
-                            $rowClass = getTableRowClass($r['status_real'], $r['data_vencimento']);
-
-                            // Dias entre hoje e vencimento (negativo se vencido)
-                            $dias_atraso_hoje = 0;
-                            try {
-                                $_hoje = new DateTime('today');
-                                $_venc = new DateTime($r['data_vencimento']);
-                                $_venc->setTime(0, 0, 0);
-                                $_diff = $_hoje->diff($_venc);
-                                $dias_atraso_hoje = $_venc < $_hoje ? -$_diff->days : $_diff->days;
-                            } catch (Exception $e) { $dias_atraso_hoje = 0; }
-
-                            $valor_original = (float)$r['valor_original'];
-                            $valor_recebido_db = isset($r['valor_recebido']) && is_numeric($r['valor_recebido']) ? (float)$r['valor_recebido'] : null;
-                            $is_recebido = $r['status_real'] === 'Recebido';
-                            $is_compensado = in_array($r['status_real'], ['Compensado', 'Totalmente Compensado']);
-                            $is_perdido = $r['status_real'] === 'Perdido';
-                            $is_vencido_aberto = $dias_atraso_hoje < 0 && !$is_recebido && !$is_compensado && !$is_perdido;
-                            $descricaoPerda = 'Parcela #' . (int) $r['id'] . ' · ' . ($r['sacado_nome'] ?? '') . ' · ' . formatHtmlCurrency($r['valor_original']) . ' · venc. ' . formatHtmlDate($r['data_vencimento']);
-                            ?>
-                            <tr id="recebivel-row-<?php echo $r['id']; ?>" class="<?php echo $rowClass; ?>">
-                                <td class="text-center">
-                                    <?php if (in_array($r['status_real'], ['Em Aberto', 'Problema', 'Parcialmente Compensado'])): ?>
-                                        <input class="form-check-input rec-select" type="checkbox" data-id="<?php echo (int)$r['id']; ?>" title="Selecionar para ação em massa">
-                                    <?php endif; ?>
-                                </td>
-                                <td class="text-center"><a href="detalhes_operacao.php?id=<?php echo (int)$r['operacao_id']; ?>" title="Ver detalhes da Operação <?php echo (int)$r['operacao_id']; ?>">
-                                  <?php echo htmlspecialchars($r['operacao_id']); ?></a></td>
-
-                                <td class="text-center"><small><?php echo htmlspecialchars($r['id']); ?></small></td>
-                                <td><?php echo htmlspecialchars($r['cedente_nome'] ?? 'N/A'); ?></td>
-                                <td><?php echo htmlspecialchars($r['sacado_nome'] ?? 'N/A'); ?></td>
-                                <td class="text-center"><?php echo formatHtmlDate($r['data_operacao']); ?></td>
-                                <td class="text-center text-muted"><?php echo htmlspecialchars(ucfirst($r['tipo_pagamento'] ?? '—')); ?></td>
-                                <td class="text-center">
-                                    <?php
-                                    if (($r['tipo_operacao'] ?? 'antecipacao') == 'emprestimo') {
-                                        echo '<span class="pill-tipo empr"><i class="bi bi-cash-coin"></i> Empréstimo</span>';
-                                    } else {
-                                        echo '<span class="pill-tipo antecip"><i class="bi bi-arrow-return-left"></i> Antecipação</span>';
-                                    }
-                                    ?>
-                                </td>
-                                <td class="text-center text-muted small"><?php echo htmlspecialchars($r['tipo_recebivel'] ?? '—'); ?></td>
-                                <td class="text-center nowrap">
-                                    <div class="nowrap"><?php echo formatHtmlDate($r['data_vencimento']); ?></div>
-                                    <?php
-                                    if ($is_recebido && !empty($r['data_recebimento'])) {
-                                        echo '<div class="small text-success nowrap"><i class="bi bi-check-circle"></i> pago em ' . formatHtmlDate($r['data_recebimento']) . '</div>';
-                                    } elseif ($is_compensado) {
-                                        echo '<div class="small text-muted">—</div>';
-                                    } elseif ($is_perdido) {
-                                        echo '<div class="small text-danger nowrap"><i class="bi bi-x-octagon"></i> perda' . (!empty($r['data_perda']) ? ' em ' . formatHtmlDate($r['data_perda']) : '') . '</div>';
-                                    } elseif ($dias_atraso_hoje < 0) {
-                                        echo '<div><span class="venc-pill atraso"><i class="bi bi-exclamation-circle"></i> ' . abs($dias_atraso_hoje) . ' dias em atraso</span></div>';
-                                    } elseif ($dias_atraso_hoje === 0) {
-                                        echo '<div><span class="venc-pill soon">vence hoje</span></div>';
-                                    } elseif ($dias_atraso_hoje <= 7) {
-                                        echo '<div><span class="venc-pill soon">em ' . htmlspecialchars($dias_atraso_hoje) . ' dias</span></div>';
-                                    } else {
-                                        echo '<div class="small text-muted nowrap">em ' . htmlspecialchars($dias_atraso_hoje) . ' dias</div>';
-                                    }
-                                    ?>
-                                </td>
-                                <td class="text-end num">
-                                    <?php
-                                    $valor_exibicao = $valor_original;
-                                    if ($is_vencido_aberto) {
-                                        $calc = calcularValorCorrigido($valor_original, $r['data_vencimento']);
-                                        $valor_exibicao = $calc['valor_corrigido'];
-                                        echo '<div class="nowrap"><span class="text-decoration-line-through text-muted small">' . formatHtmlCurrency($valor_original) . '</span></div>';
-                                        echo '<div class="text-danger fw-bold nowrap" title="Atraso de ' . $calc['dias_atraso'] . ' dias. Juros: ' . formatHtmlCurrency($calc['valor_juros']) . ' / Multa: ' . formatHtmlCurrency($calc['valor_multa']) . '">' . formatHtmlCurrency($valor_exibicao) . ' <i class="bi bi-info-circle small"></i></div>';
-                                    } elseif ($is_recebido && $valor_recebido_db !== null && abs($valor_recebido_db - $valor_original) > 0.01) {
-                                        $diferenca = $valor_recebido_db - $valor_original;
-                                        $is_acrescimo = $diferenca > 0;
-                                        $cor = $is_acrescimo ? 'text-success' : 'text-warning';
-                                        $sinal = $is_acrescimo ? '+' : '−';
-                                        $tooltip = $is_acrescimo
-                                            ? 'Acréscimo de ' . formatHtmlCurrency(abs($diferenca)) . ' (juros/mora).'
-                                            : 'Desconto de ' . formatHtmlCurrency(abs($diferenca)) . '.';
-                                        echo '<div class="text-muted small nowrap">' . formatHtmlCurrency($valor_original) . '</div>';
-                                        echo '<div class="' . $cor . ' fw-bold nowrap" title="' . htmlspecialchars($tooltip) . '">' . formatHtmlCurrency($valor_recebido_db) . '</div>';
-                                        echo '<div class="small ' . $cor . ' nowrap">' . $sinal . formatHtmlCurrency(abs($diferenca)) . ' vs original</div>';
-                                        $valor_exibicao = $valor_recebido_db;
-                                    } else {
-                                        echo '<div class="nowrap">' . formatHtmlCurrency($valor_original) . '</div>';
-                                    }
-                                    ?>
-                                    <?php if ($r['total_compensado'] > 0): ?>
-                                        <small class="text-muted">Saldo: <?php echo formatHtmlCurrency($r['saldo_disponivel']); ?></small>
-                                    <?php endif; ?>
-                                </td>
-                                <td class="text-center status-cell"><?php echo formatHtmlStatus($r, $r['data_recebimento'] ?? null); ?></td>
-                                <td class="text-center actions-cell acoes-col">
-                                    <?php 
-                                    $btn_data_attrs = 'data-id="' . $r['id'] . '" data-status="Recebido" data-valor-original="' . $valor_original . '" data-valor-corrigido="' . $valor_exibicao . '"'; 
-                                    if ($r['status_real'] === 'Em Aberto'): ?>
-                                        <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Marcar como Recebido"><i class="bi bi-check-lg"></i></button>
-                                        <button class="btn btn-danger action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Problema" title="Marcar com Problema"><i class="bi bi-exclamation-triangle-fill"></i></button>
-                                        <?php if ($is_vencido_aberto): ?>
-                                            <button type="button" class="btn btn-outline-danger action-btn" data-perda-recebivel="<?php echo (int) $r['id']; ?>" data-perda-descricao="<?php echo htmlspecialchars(strip_tags($descricaoPerda)); ?>" title="Marcar como perda"><i class="bi bi-x-octagon"></i></button>
-                                        <?php endif; ?>
-                                    <?php elseif ($r['status_real'] === 'Problema'): ?>
-                                        <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Marcar como Recebido"><i class="bi bi-check-lg"></i></button>
-                                        <button class="btn btn-secondary action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Em Aberto" title="Reverter para Em Aberto"><i class="bi bi-arrow-counterclockwise"></i></button>
-                                        <?php if ($is_vencido_aberto): ?>
-                                            <button type="button" class="btn btn-outline-danger action-btn" data-perda-recebivel="<?php echo (int) $r['id']; ?>" data-perda-descricao="<?php echo htmlspecialchars(strip_tags($descricaoPerda)); ?>" title="Marcar como perda"><i class="bi bi-x-octagon"></i></button>
-                                        <?php endif; ?>
-                                    <?php elseif ($is_perdido): ?>
-                                        <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Recebido (recuperação da perda)"><i class="bi bi-check-lg"></i></button>
-                                        <button type="button" class="btn btn-secondary action-btn" data-estornar-perda="<?php echo (int) $r['id']; ?>" data-confirm="Desfazer a perda? A parcela volta para Em Aberto e para a inadimplência." data-confirm-title="Desfazer perda" title="Desfazer perda"><i class="bi bi-arrow-counterclockwise"></i></button>
-                                    <?php elseif ($r['status_real'] === 'Recebido'): ?>
-                                        <button class="btn btn-secondary action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Em Aberto" title="Reverter para Em Aberto"><i class="bi bi-arrow-counterclockwise"></i></button>
-                                    <?php elseif ($r['status_real'] === 'Parcialmente Compensado'): ?>
-                                        <button class="btn btn-success action-btn update-status-btn" <?php echo $btn_data_attrs; ?> title="Marcar como Recebido"><i class="bi bi-check-lg"></i></button>
-                                        <button class="btn btn-danger action-btn update-status-btn" data-id="<?php echo $r['id']; ?>" data-status="Problema" title="Marcar com Problema"><i class="bi bi-exclamation-triangle-fill"></i></button>
-                                        <?php if ($is_vencido_aberto): ?>
-                                            <button type="button" class="btn btn-outline-danger action-btn" data-perda-recebivel="<?php echo (int) $r['id']; ?>" data-perda-descricao="<?php echo htmlspecialchars(strip_tags($descricaoPerda)); ?>" title="Marcar como perda"><i class="bi bi-x-octagon"></i></button>
-                                        <?php endif; ?>
-                                    <?php endif; ?>
-                                    <a href="detalhes_operacao.php?id=<?php echo htmlspecialchars($r['operacao_id']); ?>" class="btn btn-primary action-btn" title="Visualizar Operação"><i class="bi bi-eye"></i></a>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                    <?php if (!empty($recebiveis)): ?>
-                    <tfoot>
+                <table class="rec-table">
+                    <thead>
                         <tr>
-                            <td colspan="13" class="totals-foot">
-                                <div class="totals-bar">
-                                    <div class="totals-title"><i class="bi bi-calculator"></i> Totais dos filtros aplicados</div>
-                                    <div class="totals-stats">
-                                        <div class="tstat">
-                                            <span class="tstat-label">Valor total</span>
-                                            <span class="tstat-value" title="Soma do valor de todos os recebíveis filtrados"><?php echo formatHtmlCurrency($filtered_total_original); ?></span>
-                                        </div>
-                                        <div class="tstat">
-                                            <span class="tstat-label"><i class="bi bi-check-circle-fill text-success"></i> Já recebido</span>
-                                            <span class="tstat-value" title="Quanto já entrou (soma do valor recebido nos títulos com status Recebido)"><?php echo formatHtmlCurrency($filtered_total_recebido); ?></span>
-                                        </div>
-                                        <div class="tstat">
-                                            <span class="tstat-label"><i class="bi bi-hourglass-split text-warning"></i> Em aberto</span>
-                                            <span class="tstat-value" title="Quanto ainda falta receber (soma dos títulos não recebidos)">
-                                                <?php echo formatHtmlCurrency($filtered_total_em_aberto); ?>
-                                                <?php if ($filtered_qtd_em_aberto > 0): ?><small class="text-muted fw-normal">· <?php echo $filtered_qtd_em_aberto; ?> tít.</small><?php endif; ?>
-                                            </span>
-                                        </div>
-                                        <div class="tstat tstat-meta">
-                                            <span class="tstat-label">Exibindo</span>
-                                            <span class="tstat-value"><?php echo count($recebiveis); ?> de <?php echo $total_results; ?></span>
-                                        </div>
-                                    </div>
+                            <th class="c-ck"><?php if (in_array($f['aba'], ['receber', 'todos'], true)): ?><input class="form-check-input" type="checkbox" id="recSelectAll" aria-label="Selecionar todas as parcelas em aberto desta página"><?php endif; ?></th>
+                            <th class="c-venc"><?php echo linkOrdem($f, 'data_vencimento', 'Vencimento'); ?></th>
+                            <th><?php echo linkOrdem($f, 'sacado_nome', 'Devedor'); ?> e <?php echo linkOrdem($f, 'operacao_id', 'operação'); ?></th>
+                            <th class="c-valor"><?php echo linkOrdem($f, 'valor_original', 'Valor'); ?></th>
+                            <th class="c-acoes"><span class="visually-hidden">Ações</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    <?php $faixaAtual = null; ?>
+                    <?php foreach ($recebiveis as $r):
+                        [$valorCel, $valorReceber] = valorHtml($r, $hoje);
+                        $aberto = recebiveis_aberto($r['status_real']);
+                        $faixa = recebiveis_faixa($r['data_vencimento'], $hoje);
+                        if ($comFaixas && $faixa !== $faixaAtual):
+                            $faixaAtual = $faixa;
+                            $fx = $resumo['faixas'][$faixa] ?? ['qtd' => 0, 'total' => 0]; ?>
+                        <tr class="faixa">
+                            <td colspan="3"><span class="ft <?php echo $FAIXAS[$faixa][1]; ?>"><?php echo $FAIXAS[$faixa][0]; ?></span><span class="fq"><?php echo parcelasTxt($fx['qtd']); ?></span></td>
+                            <td class="c-valor"><?php echo brl($fx['total']); ?></td>
+                            <td></td>
+                        </tr>
+                        <?php endif; ?>
+                        <tr id="recebivel-row-<?php echo (int) $r['id']; ?>">
+                            <td class="c-ck"><?php if ($aberto): ?><input class="form-check-input rec-select" type="checkbox" data-id="<?php echo (int) $r['id']; ?>" aria-label="Selecionar parcela <?php echo (int) $r['id']; ?>"><?php endif; ?></td>
+                            <td class="c-venc"><div><?php echo dataBr($r['data_vencimento']); ?></div><?php echo prazoHtml($r, $hoje); ?></td>
+                            <td class="c-quem">
+                                <div class="rec-nome"><?php echo htmlspecialchars($r['sacado_nome'] ?? '—'); ?><?php echo etiquetaHtml($r); ?></div>
+                                <div class="rec-sub">
+                                    <a href="detalhes_operacao.php?id=<?php echo (int) $r['operacao_id']; ?>">Op. <?php echo (int) $r['operacao_id']; ?></a>
+                                    <?php if ($r['parcela']): ?> · parcela <?php echo $r['parcela']; ?><?php endif; ?>
+                                    · <?php echo ($r['tipo_operacao'] ?? '') === 'emprestimo' ? 'Empréstimo' : 'cedente ' . htmlspecialchars($r['cedente_nome'] ?? '—'); ?>
                                 </div>
                             </td>
+                            <td class="c-valor"><?php echo $valorCel; ?></td>
+                            <td class="c-acoes"><div class="acoes-wrap"><?php echo acoesHtml($r, $valorReceber, $hoje); ?></div></td>
                         </tr>
-                    </tfoot>
-                    <?php endif; ?>
+                    <?php endforeach; ?>
+                    </tbody>
                 </table>
-                </div>
-                <?php
-                $first = $offset + 1;
-                $last  = min($offset + count($recebiveis), $total_results);
-                $page = (int)$page; $total_pages = (int)$total_pages;
-                $pgUrl = function($p) use ($current_filters_for_pagination) {
-                    $params = $current_filters_for_pagination; $params['page'] = $p;
-                    return '?' . http_build_query($params);
-                };
-                $perPageUrl = function($pp) use ($current_filters_for_links) {
-                    $params = $current_filters_for_links; $params['per_page'] = $pp;
-                    unset($params['page']);
-                    return '?' . http_build_query($params);
-                };
-                ?>
-                <?php if ($total_results > 0): ?>
+
                 <div class="pagination-bar">
-                    <div class="info">
-                        Mostrando <strong><?php echo $first; ?>–<?php echo $last; ?></strong> de <strong><?php echo $total_results; ?></strong> recebíveis
-                    </div>
+                    <div class="info">Mostrando <strong><?php echo $offset + 1; ?>–<?php echo $offset + count($recebiveis); ?></strong> de <strong><?php echo $total_results; ?></strong></div>
                     <?php if ($total_pages > 1): ?>
-                    <ul class="pagination">
-                        <li class="page-item <?php echo $page <= 1 ? 'disabled' : ''; ?>"><a class="page-link" href="<?php echo $pgUrl($page - 1); ?>">«</a></li>
-                        <?php
-                        $start_page = max(1, $page - 2); $end_page = min($total_pages, $page + 2);
-                        if ($page <= 3) $end_page = min($total_pages, 5);
-                        if ($page >= $total_pages - 2) $start_page = max(1, $total_pages - 4);
-                        if ($start_page > 1) {
-                            echo '<li class="page-item"><a class="page-link" href="' . $pgUrl(1) . '">1</a></li>';
-                            if ($start_page > 2) echo '<li class="page-item disabled"><span class="page-link">…</span></li>';
-                        }
-                        for ($i = $start_page; $i <= $end_page; $i++) { ?>
-                            <li class="page-item <?php echo $i === $page ? 'active' : ''; ?>"><a class="page-link" href="<?php echo $pgUrl($i); ?>"><?php echo $i; ?></a></li>
-                        <?php }
-                        if ($end_page < $total_pages) {
-                            if ($end_page < $total_pages - 1) echo '<li class="page-item disabled"><span class="page-link">…</span></li>';
-                            echo '<li class="page-item"><a class="page-link" href="' . $pgUrl($total_pages) . '">' . $total_pages . '</a></li>';
-                        }
-                        ?>
-                        <li class="page-item <?php echo $page >= $total_pages ? 'disabled' : ''; ?>"><a class="page-link" href="<?php echo $pgUrl($page + 1); ?>">»</a></li>
-                    </ul>
+                        <ul class="pagination">
+                            <li class="page-item <?php echo $page <= 1 ? 'disabled' : ''; ?>"><a class="page-link" href="<?php echo htmlspecialchars(urlRec($f, ['page' => $page - 1])); ?>" aria-label="Página anterior">«</a></li>
+                            <?php for ($i = max(1, $page - 2); $i <= min($total_pages, $page + 2); $i++): ?>
+                                <li class="page-item <?php echo $i === $page ? 'active' : ''; ?>"><a class="page-link" href="<?php echo htmlspecialchars(urlRec($f, ['page' => $i])); ?>"><?php echo $i; ?></a></li>
+                            <?php endfor; ?>
+                            <li class="page-item <?php echo $page >= $total_pages ? 'disabled' : ''; ?>"><a class="page-link" href="<?php echo htmlspecialchars(urlRec($f, ['page' => $page + 1])); ?>" aria-label="Próxima página">»</a></li>
+                        </ul>
                     <?php endif; ?>
                     <div class="d-flex align-items-center gap-2">
                         <label for="per_page_bottom" class="small text-muted mb-0">Por página:</label>
                         <select id="per_page_bottom" class="form-select form-select-sm" style="width: 80px;" onchange="window.location.href=this.value">
-                            <?php foreach ($items_per_page_options as $option): ?>
-                                <option value="<?php echo htmlspecialchars($perPageUrl($option)); ?>" <?php echo ($items_per_page == $option) ? 'selected' : ''; ?>><?php echo $option; ?></option>
+                            <?php foreach (RECEBIVEIS_POR_PAGINA as $op): ?>
+                                <option value="<?php echo htmlspecialchars(urlRec($f, ['per_page' => $op])); ?>" <?php echo $f['per_page'] === $op ? 'selected' : ''; ?>><?php echo $op; ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
                 </div>
-                <?php endif; ?>
-            </div>
-
-        <?php endif; ?>
+            <?php endif; ?>
+        </div>
     </div>
 
     <!-- Modal Recebimento -->
     <div class="modal fade" id="modalRecebimento" tabindex="-1" aria-labelledby="modalRecebimentoLabel" aria-hidden="true">
         <div class="modal-dialog">
-            <div class="modal-content">
+            <form class="modal-content" id="formRecebimento">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="modalRecebimentoLabel">Confirmar Recebimento</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="modalRecebimentoLabel">Confirmar recebimento</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
                 </div>
                 <div class="modal-body">
                     <input type="hidden" id="modal_recebivel_id">
-                    <input type="hidden" id="modal_new_status">
-                    
                     <div class="mb-3">
-                        <label class="form-label">Valor Original:</label>
+                        <label class="form-label-strong" for="modal_valor_original">Valor de face</label>
                         <input type="text" class="form-control" id="modal_valor_original" readonly disabled>
                     </div>
-                    
                     <div class="mb-3" id="div_valor_corrigido">
-                        <label class="form-label text-danger">Valor Corrigido (com Juros e Mora):</label>
+                        <label class="form-label-strong text-danger" for="modal_valor_corrigido">Com juros e multa de hoje</label>
                         <input type="text" class="form-control text-danger fw-bold" id="modal_valor_corrigido" readonly disabled>
                     </div>
-                    
-                    <div class="mb-3">
-                        <label class="form-label">Valor Recebido:</label>
+                    <div class="mb-1">
+                        <label class="form-label-strong" for="modal_valor_recebido">Valor que entrou</label>
                         <div class="input-group">
                             <span class="input-group-text">R$</span>
-                            <input type="number" step="0.01" min="0" class="form-control" id="modal_valor_recebido" required>
+                            <input type="number" step="0.01" min="0.01" class="form-control" id="modal_valor_recebido" required>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="button" class="btn btn-success" id="btnConfirmarRecebimento">Confirmar Recebimento</button>
+                    <button type="submit" class="btn btn-success"><i class="bi bi-check-lg"></i> Confirmar recebimento</button>
                 </div>
-            </div>
+            </form>
         </div>
     </div>
 
     <script>
 document.addEventListener('DOMContentLoaded', function () {
-    const feedbackDiv = document.getElementById('status-feedback');
+    const feedback = document.getElementById('status-feedback');
     const modalEl = document.getElementById('modalRecebimento');
-    const modalRecebimento = modalEl ? new bootstrap.Modal(modalEl) : null;
-    const btnConfirmar = document.getElementById('btnConfirmarRecebimento');
+    const modal = modalEl ? new bootstrap.Modal(modalEl) : null;
+    const moeda = v => 'R$ ' + parseFloat(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    function mostrarErro(msg) {
+        feedback.className = 'alert alert-danger alert-dismissible fade show';
+        feedback.textContent = msg + ' ';
+        feedback.insertAdjacentHTML('beforeend', '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>');
+        feedback.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
 
-    function performStatusUpdate(recebivelId, newStatus, valorRecebido = null) {
-        const row = document.getElementById('recebivel-row-' + recebivelId);
-        if (!row) {
-            console.error('Elemento da linha não encontrado:', 'recebivel-row-' + recebivelId);
-            return;
-        }
-
-        const statusCell = row.querySelector('.status-cell');
-        const actionsCell = row.querySelector('.actions-cell');
-        if (!statusCell || !actionsCell) {
-             console.error('Célula de status ou ações não encontrada na linha:', row);
-            return;
-        }
-
-        // Mostra feedback inicial
-        feedbackDiv.innerHTML = '<div class="spinner-border spinner-border-sm text-primary" role="status"><span class="visually-hidden">Atualizando...</span></div> Atualizando status...';
-        feedbackDiv.className = 'alert alert-info';
-        
-        let bodyParams = 'id=' + encodeURIComponent(recebivelId) + '&status=' + encodeURIComponent(newStatus);
-        if (valorRecebido !== null) {
-            bodyParams += '&valor_recebido=' + encodeURIComponent(valorRecebido);
-        }
-
+    function atualizar(id, status, valor) {
+        let body = 'id=' + encodeURIComponent(id) + '&status=' + encodeURIComponent(status);
+        if (valor !== undefined && valor !== null) body += '&valor_recebido=' + encodeURIComponent(valor);
         return fetch('atualizar_status.php', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'X-Requested-With': 'XMLHttpRequest'
-            },
-            body: bodyParams
-        })
-        .then(response => {
-            if (!response.ok) {
-                throw new Error(`Erro HTTP ${response.status}`);
-            }
-            return response.json();
-        })
-        .then(data => {
-            const closeButtonHtml = '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>';
-
-             if (data.success && typeof data.newStatusHtml !== 'undefined' && typeof data.newActionsHtml !== 'undefined' && typeof data.newRowClass !== 'undefined') {
-                statusCell.innerHTML = data.newStatusHtml;
-                actionsCell.innerHTML = data.newActionsHtml;
-                row.className = data.newRowClass;
-                feedbackDiv.innerHTML = `Status do recebível ${recebivelId} atualizado para ${newStatus}. ${closeButtonHtml}`;
-                feedbackDiv.className = 'alert alert-success alert-dismissible fade show';
-            } else {
-                feedbackDiv.innerHTML = `Erro ao atualizar status: ${data.message || 'Dados de resposta incompletos ou falha no servidor.'} ${closeButtonHtml}`;
-                feedbackDiv.className = 'alert alert-danger alert-dismissible fade show';
-            }
-        })
-        .catch(error => {
-            console.error('Erro no catch:', error);
-            const closeButtonHtml = '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>';
-            feedbackDiv.innerHTML = `Erro na comunicação ou processamento da resposta. Ver Console (F12). [${error.message}] ${closeButtonHtml}`;
-            feedbackDiv.className = 'alert alert-danger alert-dismissible fade show';
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
+            body
+        }).then(r => {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        }).then(d => {
+            if (!d.success) throw new Error(d.message || 'o servidor recusou a mudança');
+            return d;
         });
     }
 
-    document.addEventListener('click', function(event) {
-        const button = event.target.closest('.update-status-btn');
-        if (!button) return;
+    // Totais, abas e faixas dependem da parcela: recarrega e o app.js mostra o aviso (?status=&msg=)
+    function concluir(msg) {
+        const url = new URL(location.href);
+        url.searchParams.set('status', 'success');
+        url.searchParams.set('msg', msg);
+        location.href = url.toString();
+    }
 
-        const recebivelId = button.dataset.id;
-        const newStatus = button.dataset.status;
-
-        if (newStatus === 'Recebido') {
-            const valorOriginal = button.dataset.valorOriginal;
-            const valorCorrigido = button.dataset.valorCorrigido;
-
-            if (valorOriginal && valorCorrigido && modalRecebimento) {
-                document.getElementById('modal_recebivel_id').value = recebivelId;
-                document.getElementById('modal_new_status').value = newStatus;
-                document.getElementById('modal_valor_original').value = 'R$ ' + parseFloat(valorOriginal).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-
-                if (parseFloat(valorCorrigido) > parseFloat(valorOriginal)) {
-                    document.getElementById('div_valor_corrigido').style.display = 'block';
-                    document.getElementById('modal_valor_corrigido').value = 'R$ ' + parseFloat(valorCorrigido).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-                } else {
-                    document.getElementById('div_valor_corrigido').style.display = 'none';
-                }
-
-                document.getElementById('modal_valor_recebido').value = parseFloat(valorCorrigido).toFixed(2);
-
-                modalRecebimento.show();
-                return;
-            }
+    const NOMES = { 'Recebido': 'recebida', 'Em Aberto': 'de volta em aberto', 'Problema': 'com problema' };
+    document.addEventListener('click', function (e) {
+        const btn = e.target.closest('.update-status-btn');
+        if (!btn) return;
+        const id = btn.dataset.id, status = btn.dataset.status;
+        if (status === 'Recebido' && modal) {
+            const original = parseFloat(btn.dataset.valorOriginal), corrigido = parseFloat(btn.dataset.valorCorrigido);
+            document.getElementById('modal_recebivel_id').value = id;
+            document.getElementById('modal_valor_original').value = moeda(original);
+            document.getElementById('div_valor_corrigido').style.display = corrigido > original ? 'block' : 'none';
+            document.getElementById('modal_valor_corrigido').value = moeda(corrigido);
+            document.getElementById('modal_valor_recebido').value = corrigido.toFixed(2);
+            modal.show();
+            return;
         }
-
-        performStatusUpdate(recebivelId, newStatus);
+        atualizar(id, status)
+            .then(() => concluir('Parcela #' + id + ' ' + (NOMES[status] || 'atualizada') + '.'))
+            .catch(err => mostrarErro('Não deu para atualizar a parcela #' + id + ': ' + err.message));
     });
-    
-    if (btnConfirmar) {
-        btnConfirmar.addEventListener('click', function() {
-            const recebivelId = document.getElementById('modal_recebivel_id').value;
-            const newStatus = document.getElementById('modal_new_status').value;
-            const valorRecebido = document.getElementById('modal_valor_recebido').value;
 
-            if (!valorRecebido || parseFloat(valorRecebido) < 0) {
-                alert('Por favor, informe um valor recebido válido.');
-                return;
-            }
-
-            modalRecebimento.hide();
-            performStatusUpdate(recebivelId, newStatus, valorRecebido);
+    const form = document.getElementById('formRecebimento');
+    if (form) {
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            const id = document.getElementById('modal_recebivel_id').value;
+            const valor = document.getElementById('modal_valor_recebido').value;
+            modal.hide();
+            atualizar(id, 'Recebido', valor)
+                .then(() => concluir('Parcela #' + id + ' recebida: ' + moeda(valor) + '.'))
+                .catch(err => mostrarErro('Não deu para dar baixa na parcela #' + id + ': ' + err.message));
         });
     }
 
-    /* ===== Ações em massa: marcar vários como recebido ===== */
-    const recSelectAll   = document.getElementById('recSelectAll');
-    const recBulkBar     = document.getElementById('recBulkBar');
-    const recBulkCount   = document.getElementById('recBulkCount');
-    const recBulkProgress = document.getElementById('recBulkProgress');
-    const recBulkReceber = document.getElementById('recBulkReceber');
-    const recBulkClear   = document.getElementById('recBulkClear');
+    /* ===== Seleção em massa: marcar várias como recebidas ===== */
+    const selectAll = document.getElementById('recSelectAll');
+    const bar = document.getElementById('recBulkBar');
+    const count = document.getElementById('recBulkCount');
+    const progresso = document.getElementById('recBulkProgress');
+    const btnMassa = document.getElementById('recBulkReceber');
+    const caixas = () => Array.from(document.querySelectorAll('.rec-select'));
+    const marcadas = () => caixas().filter(cb => cb.checked);
 
-    const recCheckboxes = () => Array.from(document.querySelectorAll('.rec-select'));
-    const recSelected = () => recCheckboxes().filter(cb => cb.checked);
-
-    function refreshBulkBar() {
-        const all = recCheckboxes();
-        const n = recSelected().length;
-        if (recBulkCount) recBulkCount.textContent = n;
-        if (recBulkBar) recBulkBar.style.display = n > 0 ? 'flex' : 'none';
-        if (recSelectAll) {
-            recSelectAll.checked = all.length > 0 && n === all.length;
-            recSelectAll.indeterminate = n > 0 && n < all.length;
+    function refreshBar() {
+        const n = marcadas().length, total = caixas().length;
+        if (count) count.textContent = n;
+        if (bar) bar.style.display = n > 0 ? 'flex' : 'none';
+        if (selectAll) {
+            selectAll.checked = total > 0 && n === total;
+            selectAll.indeterminate = n > 0 && n < total;
         }
     }
+    if (selectAll) selectAll.addEventListener('change', () => { caixas().forEach(cb => { cb.checked = selectAll.checked; }); refreshBar(); });
+    document.addEventListener('change', e => { if (e.target.classList && e.target.classList.contains('rec-select')) refreshBar(); });
+    const limpar = document.getElementById('recBulkClear');
+    if (limpar) limpar.addEventListener('click', () => { caixas().forEach(cb => { cb.checked = false; }); refreshBar(); });
 
-    if (recSelectAll) {
-        recSelectAll.addEventListener('change', function () {
-            recCheckboxes().forEach(cb => { cb.checked = recSelectAll.checked; });
-            refreshBulkBar();
-        });
-    }
-    document.addEventListener('change', function (e) {
-        if (e.target && e.target.classList && e.target.classList.contains('rec-select')) refreshBulkBar();
-    });
-    if (recBulkClear) {
-        recBulkClear.addEventListener('click', function () {
-            recCheckboxes().forEach(cb => { cb.checked = false; });
-            refreshBulkBar();
-        });
-    }
-    if (recBulkReceber) {
-        recBulkReceber.addEventListener('click', async function () {
-            const selected = recSelected();
-            if (!selected.length) return;
-            if (!confirm('Marcar ' + selected.length + ' recebível(is) como recebido?')) return;
-
-            recBulkReceber.disabled = true;
-            let done = 0;
-            for (const cb of selected) {
+    if (btnMassa) {
+        btnMassa.addEventListener('click', async function () {
+            const sel = marcadas();
+            if (!sel.length || !confirm('Marcar ' + sel.length + ' parcela(s) como recebida(s) pelo valor de hoje (com juros, se atrasada)?')) return;
+            btnMassa.disabled = true;
+            let ok = 0;
+            const falhas = [];
+            for (const cb of sel) {
                 const id = cb.dataset.id;
-                const row = document.getElementById('recebivel-row-' + id);
-                const recBtn = row ? row.querySelector('.update-status-btn[data-status="Recebido"]') : null;
-                const valor = recBtn ? recBtn.dataset.valorCorrigido : null;
-                if (recBulkProgress) recBulkProgress.textContent = 'Processando ' + (done + 1) + '/' + selected.length + '…';
-                try { await performStatusUpdate(id, 'Recebido', valor); } catch (err) { /* feedback já tratado */ }
-                cb.checked = false;
-                cb.remove(); // linha agora está "Recebido": não é mais selecionável
-                done++;
+                const linha = document.getElementById('recebivel-row-' + id);
+                const rb = linha ? linha.querySelector('.btn-receber') : null;
+                if (progresso) progresso.textContent = 'Processando ' + (ok + falhas.length + 1) + '/' + sel.length + '…';
+                try { await atualizar(id, 'Recebido', rb ? rb.dataset.valorCorrigido : null); ok++; }
+                catch (err) { falhas.push('#' + id + ' (' + err.message + ')'); }
             }
-            if (recBulkProgress) recBulkProgress.textContent = done + ' recebível(is) atualizado(s).';
-            recBulkReceber.disabled = false;
-            refreshBulkBar();
+            if (falhas.length) {
+                btnMassa.disabled = false;
+                mostrarErro(ok + ' recebida(s); falharam: ' + falhas.join(', ') + '. Recarregue a página para ver a lista atualizada.');
+                return;
+            }
+            concluir(ok + ' parcela(s) marcada(s) como recebida(s).');
         });
     }
 });

@@ -147,7 +147,7 @@ require_once 'head.php';
                         : 'nenhuma parcela atrasada'; ?>
                 </div>
             </a>
-            <a class="home-stat <?php echo $semana['qtd'] ? 't-warn' : 't-zero'; ?>" href="listar_recebiveis.php?quick_filter=vencendo_7_dias">
+            <a class="home-stat <?php echo $semana['qtd'] ? 't-warn' : 't-zero'; ?>" href="listar_recebiveis.php?prazo=semana">
                 <div class="l">Vence nos próximos <?php echo HOME_DIAS_SEMANA; ?> dias</div>
                 <div class="v"><?php echo homeMoeda($semana['total'], 0); ?></div>
                 <div class="d">
@@ -156,7 +156,7 @@ require_once 'head.php';
                         : 'nada vence até ' . $fimSemana; ?>
                 </div>
             </a>
-            <a class="home-stat <?php echo $aVencer['qtd'] ? '' : 't-zero'; ?>" href="listar_recebiveis.php?quick_filter=a_receber">
+            <a class="home-stat <?php echo $aVencer['qtd'] ? '' : 't-zero'; ?>" href="listar_recebiveis.php?prazo=a_vencer">
                 <div class="l">A vencer</div>
                 <div class="v"><?php echo homeMoeda($aVencer['total'], 0); ?></div>
                 <div class="d"><?php echo $aVencer['qtd'] ? homePlural($aVencer['qtd'], 'parcela', 'parcelas') . ' de hoje em diante' : 'nada a vencer'; ?></div>

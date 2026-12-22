@@ -1,0 +1,59 @@
+<?php
+require_once __DIR__ . '/../recebiveis_dados.php';
+
+// --- Filtros: normaliza GET, aceita links antigos (?quick_filter=...) ---
+$f = recebiveis_filtros([]);
+confere('padrao: aba a receber, por vencimento', ['receber', 'todos', 'data_vencimento', 'asc', 1, 25], [$f['aba'], $f['prazo'], $f['sort'], $f['dir'], $f['page'], $f['per_page']]);
+confere('aba invalida cai no padrao', 'receber', recebiveis_filtros(['aba' => 'xpto'])['aba']);
+confere('link antigo: perdas', ['perdas', 'todos'], array_values(array_intersect_key(recebiveis_filtros(['quick_filter' => 'perdas']), ['aba' => 1, 'prazo' => 1])));
+confere('link antigo: vence em 7 dias', ['receber', 'semana'], [recebiveis_filtros(['quick_filter' => 'vencendo_7_dias'])['aba'], recebiveis_filtros(['quick_filter' => 'vencendo_7_dias'])['prazo']]);
+confere('link antigo: inadimplentes = atrasadas', 'atrasadas', recebiveis_filtros(['quick_filter' => 'inadimplentes'])['prazo']);
+confere('link antigo: recebidos', 'recebidos', recebiveis_filtros(['quick_filter' => 'recebidos'])['aba']);
+confere('ordenacao fora da lista cai no vencimento', 'data_vencimento', recebiveis_filtros(['sort' => 'r.id; DROP'])['sort']);
+confere('recebidos: mais recente primeiro', 'desc', recebiveis_filtros(['aba' => 'recebidos'])['dir']);
+[, $pv] = recebiveis_where(recebiveis_filtros(['search' => '1.020,01']));
+confere('busca por valor em pt-BR', '%1020.01%', $pv[':busca_valor']);
+[, $pv] = recebiveis_where(recebiveis_filtros(['search' => '1020.01']));
+confere('busca por valor com ponto decimal', '%1020.01%', $pv[':busca_valor']);
+confere('data invalida e descartada', '', recebiveis_filtros(['data_inicio' => '31/12/2026'])['data_inicio']);
+
+// --- WHERE: cada filtro gera seu placeholder e todos os placeholders tem valor (era o bug HY093) ---
+[$sql, $params] = recebiveis_where(recebiveis_filtros(['tipo' => 'emprestimo', 'search' => 'rocha', 'data_inicio' => '2026-01-01']));
+preg_match_all('/:\w+/', $sql, $m);
+confere('todo placeholder do WHERE tem parametro', [], array_values(array_diff(array_unique($m[0]), array_keys($params))));
+confere('filtro de tipo entra no WHERE', 'emprestimo', $params[':tipo']);
+[$semAba] = recebiveis_where(recebiveis_filtros(['aba' => 'perdas']), false);
+confere('contagem das abas ignora a aba atual', false, strpos($semAba, 'Perdido') !== false);
+
+// --- Faixas de prazo ---
+confere('faixa: atrasada', 'atrasadas', recebiveis_faixa('2026-12-21', '2026-12-22'));
+confere('faixa: hoje', 'hoje', recebiveis_faixa('2026-12-22', '2026-12-22'));
+confere('faixa: 7 dias', 'semana', recebiveis_faixa('2026-12-29', '2026-12-22'));
+confere('faixa: depois', 'depois', recebiveis_faixa('2026-12-30', '2026-12-22'));
+
+// --- Resumo da aba (carteira real em 22/12/2026 + 2 a vencer) ---
+$linhas = [
+    ['data_vencimento' => '2026-04-01', 'valor_original' => 1020.01, 'valor_atual' => 1130.51, 'status' => 'Em Aberto'],
+    ['data_vencimento' => '2026-05-04', 'valor_original' => 35000.0, 'valor_atual' => 38406.67, 'status' => 'Em Aberto'],
+    ['data_vencimento' => '2026-12-22', 'valor_original' => 6400.0, 'valor_atual' => 6400.0, 'status' => 'Em Aberto'],
+    ['data_vencimento' => '2027-01-20', 'valor_original' => 18750.0, 'valor_atual' => 18750.0, 'status' => 'Problema'],
+    ['data_vencimento' => '2026-03-01', 'valor_original' => 1020.01, 'valor_atual' => 1020.01, 'status' => 'Recebido', 'valor_recebido' => null],
+    ['data_vencimento' => '2026-12-10', 'valor_original' => 12180.0, 'valor_atual' => 12180.0, 'status' => 'Recebido', 'valor_recebido' => 12420.5],
+];
+$r = recebiveis_resumo($linhas, '2026-12-22');
+confere('falta receber com juros de hoje', 64687.18, round($r['falta_atual'], 2));
+confere('falta receber em valor de face', 61170.01, round($r['falta_face'], 2));
+confere('atrasado: 2 parcelas, com juros', [2, 39537.18], [$r['atrasado_qtd'], round($r['atrasado_atual'], 2)]);
+confere('a vencer: 2 parcelas', [2, 25150.0], [$r['a_vencer_qtd'], round($r['a_vencer'], 2)]);
+// "Já recebido R$ 0,00": recebido pelo valor cheio deixa valor_recebido vazio — conta o original
+confere('recebido: vazio conta o valor de face', 13440.51, round($r['recebido'], 2));
+confere('faixas: qtd e total com juros', ['qtd' => 1, 'total' => 6400.0], $r['faixas']['hoje']);
+
+// --- Parcela n/m dentro da operação (ordem de vencimento) ---
+$pares = [
+    ['id' => 67, 'operacao_id' => 14, 'data_vencimento' => '2026-07-17'],
+    ['id' => 69, 'operacao_id' => 14, 'data_vencimento' => '2026-09-17'],
+    ['id' => 68, 'operacao_id' => 14, 'data_vencimento' => '2026-08-17'],
+    ['id' => 4, 'operacao_id' => 3, 'data_vencimento' => '2026-05-04'],
+];
+confere('parcela n/m na ordem de vencimento', [67 => '1/3', 68 => '2/3', 69 => '3/3', 4 => '1/1'], recebiveis_parcelas($pares) + []);
