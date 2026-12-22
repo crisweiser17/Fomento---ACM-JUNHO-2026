@@ -19,3 +19,7 @@ storage/*.tmp
 
 # Credenciais de deploy
 .deploy.env
+
+# Exportações de migração (dados pessoais: CPF, endereço)
+migracao_danilinho_*/
+config_integracoes.backup-real.php
