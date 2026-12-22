@@ -10,4 +10,7 @@ db_connection.php
 config_integracoes.php
 storage/certs/*
 !storage/certs/.htaccess
+storage/cron/
+!storage/.htaccess
+!cron/.htaccess
 .playwright-mcp/

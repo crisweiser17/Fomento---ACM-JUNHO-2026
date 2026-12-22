@@ -1,0 +1,2 @@
+# Nada de storage/ é servido pela web (certificados, tokens, travas do cron).
+Require all denied

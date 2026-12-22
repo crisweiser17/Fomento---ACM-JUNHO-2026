@@ -224,6 +224,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
         'alerta_dia_vencimento' => 'DATE DEFAULT NULL',
         'data_alerta' => 'DATE DEFAULT NULL',
         'cobrar_sempre' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'pix_gerado_em' => 'DATETIME DEFAULT NULL',
     ];
     foreach ($recebiveis_columns as $column => $definition) {
         $queries[] = "ALTER TABLE recebiveis ADD COLUMN $column $definition";

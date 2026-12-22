@@ -27,7 +27,13 @@ return [
     'santander_key_pass' => '',
     'santander_oauth_url' => 'https://trust-pix.santander.com.br/oauth/token?grant_type=client_credentials',
     'santander_pix_base' => 'https://trust-pix.santander.com.br/api/v1',
-    'santander_cob_expiracao' => 3600,
+    // Validade da cobrança em segundos. 48h: o código vai na mensagem de WhatsApp e o
+    // cliente pode pagar horas depois. A reconciliação acompanha essa janela.
+    'santander_cob_expiracao' => 172800,
+    // Pagamento mais velho que isso não dá baixa (evita CONCLUIDA antigo reaproveitado). 0 = sem checagem.
+    'pix_max_idade_pagamento_horas' => 72,
+    // Sem Santander configurado, gera Pix estático (sem baixa automática) com a chave acima.
+    'pix_fallback_estatico' => true,
     'santander_verify_peer' => true,
     // Nome/cidade do recebedor no copia-e-cola (aparece no app do banco de quem paga).
     'pix_nome_recebedor' => 'LCMX LTDA',
