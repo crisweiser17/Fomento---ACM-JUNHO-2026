@@ -61,15 +61,90 @@ if ($preselect_cliente_id !== null) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Nova Simulação / Registro - Calculadora</title>
+    <title>Nova simulação</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="theme.css">
     <?php $styleCssVersion = file_exists(__DIR__ . '/style.css') ? (string) filemtime(__DIR__ . '/style.css') : 'missing'; ?>
     <link rel="stylesheet" href="style.css?v=<?php echo rawurlencode($styleCssVersion); ?>">
     <script src="app.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
     <style>
+        /* Cabeçalho: modalidade como chave pequena */
+        .sim-toolbar { flex-wrap: wrap; gap: 12px; }
+        .sim-toolbar-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+        .sim-modo { display: inline-flex; border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; background: #fff; }
+        .sim-modo .btn { border: 0; border-radius: 0; font-weight: 600; font-size: .9rem; padding: 7px 14px; }
+        .sim-card-head .step-num { display: none !important; }
+
+        /* Pagamento e IOF recolhido dentro de "Cliente e taxa" */
+        details.sim-trib { border-top: 1px solid var(--app-border); }
+        details.sim-trib > summary { cursor: pointer; padding: 12px 18px; font-weight: 600; font-size: .9rem; list-style: none; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+        details.sim-trib > summary::-webkit-details-marker { display: none; }
+        details.sim-trib > summary::before { content: "\F285"; font-family: "bootstrap-icons"; font-size: .75rem; color: var(--app-neutral); transition: transform .15s; }
+        details.sim-trib[open] > summary::before { transform: rotate(90deg); }
+        details.sim-trib > summary .resumo { font-weight: 400; color: var(--app-neutral); }
+        details.sim-trib > .sim-card-body { padding-top: 0; }
+
+        /* Títulos: cada título em 2 linhas, nome do sacado inteiro, líquido alinhado à direita */
+        #titulosTable thead { display: none; }
+        #titulosTable, #titulosTable tbody { display: block; width: 100%; }
+        #titulosBody tr { display: grid; grid-template-columns: minmax(0, 1fr) 160px 190px minmax(120px, auto) 40px;
+            grid-template-areas: "sac sac tipo liq rm" "val dat dias liq rm"; gap: 6px 10px; padding: 12px 16px; border-bottom: 1px solid var(--app-border); align-items: center; }
+        #titulosBody tr:last-child { border-bottom: 0; }
+        #titulosBody td { border: 0 !important; padding: 0 !important; background: transparent !important; }
+        #titulosBody td:nth-child(1) { grid-area: val; }
+        #titulosBody td:nth-child(2) { grid-area: dat; }
+        #titulosBody td:nth-child(3) { grid-area: sac; }
+        #titulosBody td:nth-child(4) { grid-area: tipo; }
+        #titulosBody td:nth-child(5) { grid-area: liq; text-align: right; font-weight: 700; font-size: 1.02rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        #titulosBody td:nth-child(5)::before { content: "líquido"; display: block; font-size: .7rem; font-weight: 600; color: var(--app-neutral); text-transform: uppercase; letter-spacing: .04em; }
+        #titulosBody td:nth-child(6) { grid-area: dias; text-align: left; font-style: normal; font-size: .8rem; }
+        #titulosBody td:nth-child(6):not(:empty)::after { content: " dias"; }
+        #titulosBody td:nth-child(7) { grid-area: rm; }
+        #titulosBody .valor-original::placeholder { color: #adb5bd; }
+        #titulosBody .form-control, #titulosBody .form-select { width: 100%; min-width: 0; }
+
+        /* Resumo: entregar → você ganha → como chegou nesse valor */
+        .sim-ganho { margin: 14px 18px 4px; padding: 12px 14px; border-radius: 10px; background: var(--app-profit-soft); color: var(--app-profit); }
+        .sim-ganho .l { font-size: .8rem; font-weight: 600; }
+        .sim-ganho .v { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
+        .sim-ganho .d { font-size: .82rem; }
+        .sim-ganho.is-loss { background: var(--app-danger-soft); color: var(--app-danger); }
+        .sim-conta-t { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--app-neutral); padding: 12px 18px 2px; }
+        .sim-conta { list-style: none; margin: 0; padding: 0 18px 6px; }
+        .sim-conta li { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--app-border); font-size: .9rem; }
+        .sim-conta li:last-child { border-bottom: 0; }
+        .sim-conta .l { color: var(--app-neutral); }
+        .sim-conta .v { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .sim-conta .is-comp .l, .sim-conta .is-comp .v { color: var(--app-warn); }
+        .sim-summary-actions #registerBtn { width: 100%; }
+        /* Empréstimo: lucro e total já aparecem em "Você ganha" e na conta */
+        .is-loan-mode #resumoItemLucro, .is-loan-mode #resumoItemTotal, .is-loan-mode .so-antec { display: none; }
+        .sim-summary-panel:not(.is-loan-mode) .so-empr { display: none; }
+        .sim-calculando { font-size: .8rem; color: var(--app-neutral); text-align: center; min-height: 1.2em; }
+
+        /* Quando o dinheiro volta (no lugar do gráfico) */
+        .sim-retorno { list-style: none; margin: 0; padding: 0; }
+        .sim-retorno li { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--app-border); font-variant-numeric: tabular-nums; }
+        .sim-retorno li:last-child { border-bottom: 0; font-weight: 700; }
+
+        /* Celular: barra fixa com o valor a entregar */
+        .sim-barra { display: none; }
+        @media (max-width: 1199.98px) {
+            .sim-barra.is-on { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1040; background: #fff; border-top: 1px solid var(--app-border);
+                box-shadow: 0 -4px 14px rgba(0,0,0,.08); padding: 10px 14px; align-items: center; gap: 10px; }
+            .sim-barra .t { font-size: .72rem; color: var(--app-neutral); }
+            .sim-barra .v { font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+            .sim-barra .g { font-size: .78rem; color: var(--app-profit); font-weight: 600; }
+            .sim-barra .btn { margin-left: auto; }
+            body.sim-page-body { padding-bottom: 80px; }
+        }
+        @media (max-width: 767.98px) {
+            #titulosBody tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px; grid-template-areas: "sac sac rm" "val dat dat" "tipo liq liq" "dias liq liq"; }
+            .sim-toolbar-acoes, .sim-modo { width: 100%; }
+            .sim-modo .btn { flex: 1; }
+        }
+
         /* Estilos CSS (mantidos como no seu arquivo) */
         input#taxaMensal::-webkit-outer-spin-button, input#taxaMensal::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
         input#taxaMensal[type=number] { appearance: textfield; -moz-appearance: textfield; }
@@ -83,7 +158,6 @@ if ($preselect_cliente_id !== null) {
         .result-row-2 .resultado-total-item .label { font-size: 0.85em; }
         .value.profit { color: #198754; }
         .value.loss { color: var(--app-danger, #b02a37); }
-        .cobrar-iof-wrapper.d-none { display: none !important; }
         .dias-restantes-cell { text-align: center; vertical-align: middle; font-style: italic; color: #6c757d; font-size: 0.9em;}
         /* NOVA CLASSE CSS PARA A NOVA COLUNA */
         .valor-pago-cell { text-align: right; vertical-align: middle; }
@@ -103,27 +177,24 @@ if ($preselect_cliente_id !== null) {
 
   <div class="container-fluid px-3 px-md-4 mt-4 app-shell-width">
 
-      <!-- Toolbar -->
+      <!-- Cabeçalho -->
       <div class="sim-toolbar">
           <div>
-              <h1><i class="bi bi-calculator-fill text-primary"></i> Nova Simulação / Registro</h1>
-              <div class="text-muted small mt-1">Preencha os dados ao lado e veja o resumo no painel à direita.</div>
+              <h1><i class="bi bi-calculator-fill text-primary"></i> Nova simulação</h1>
+              <div class="text-muted small mt-1" id="simSubtitulo">Escolha o cliente, a taxa e os títulos. O resumo mostra quanto entregar e quanto você ganha.</div>
           </div>
-          <div class="d-flex align-items-center gap-2">
+          <div class="sim-toolbar-acoes">
+              <div class="sim-modo" role="group" aria-label="Modalidade">
+                  <input type="radio" class="btn-check" name="tipoOperacao" id="tipoAntecipacao" value="antecipacao" autocomplete="off" checked form="calculationForm">
+                  <label class="btn btn-outline-primary" for="tipoAntecipacao">Antecipação</label>
+                  <input type="radio" class="btn-check" name="tipoOperacao" id="tipoEmprestimo" value="emprestimo" autocomplete="off" form="calculationForm">
+                  <label class="btn btn-outline-primary" for="tipoEmprestimo">Empréstimo</label>
+              </div>
               <span id="simStatusBadge" class="sim-status-badge is-pending">
                   <i class="bi bi-hourglass-split"></i> <span id="simStatusBadgeText">Aguardando cálculo</span>
               </span>
           </div>
       </div>
-
-      <!-- Stepper -->
-      <ol class="sim-stepper" id="simStepper">
-          <li data-step="1" class="is-active"><span class="step-num">1</span> Modalidade</li>
-          <li data-step="2"><span class="step-num">2</span> Cliente &amp; Parâmetros</li>
-          <li data-step="3"><span class="step-num">3</span> Tributação &amp; Pagamento</li>
-          <li data-step="4"><span class="step-num">4</span> Títulos</li>
-          <li data-step="5"><span class="step-num">5</span> Conferir &amp; Registrar</li>
-      </ol>
 
       <form id="calculationForm" method="post">
         <div class="row g-4">
@@ -131,37 +202,18 @@ if ($preselect_cliente_id !== null) {
           <!-- ============ COLUNA ESQUERDA: formulário ============ -->
           <div class="col-xl-8">
 
-              <!-- Card 1: Modalidade -->
-              <div class="sim-card" id="simStep1">
-                  <div class="sim-card-head">
-                      <span class="step-num">1</span>
-                      <h2>Modalidade da Operação</h2>
-                      <span class="head-meta">Define o cálculo aplicado</span>
-                  </div>
-                  <div class="sim-card-body">
-                      <div class="btn-group w-100 sim-modality-toggle" role="group" aria-label="Tipo de Operação">
-                          <input type="radio" class="btn-check" name="tipoOperacao" id="tipoAntecipacao" value="antecipacao" autocomplete="off" checked>
-                          <label class="btn btn-outline-primary" for="tipoAntecipacao"><i class="bi bi-graph-down-arrow"></i> Antecipação de Recebíveis</label>
-
-                          <input type="radio" class="btn-check" name="tipoOperacao" id="tipoEmprestimo" value="emprestimo" autocomplete="off">
-                          <label class="btn btn-outline-primary" for="tipoEmprestimo"><i class="bi bi-cash-coin"></i> Empréstimo (Gerar Parcelas)</label>
-                      </div>
-                  </div>
-              </div>
-
               <!-- Card 2: Cliente & Parâmetros -->
               <div class="sim-card" id="simStep2">
                   <div class="sim-card-head">
                       <span class="step-num">2</span>
-                      <h2>Cliente &amp; Parâmetros</h2>
-                      <span class="head-meta">Quem e em que condições</span>
+                      <h2>Cliente e taxa</h2>
                   </div>
                   <div class="sim-card-body">
                       <div class="row g-3 align-items-end">
                           <div class="col-md-5" id="containerCedente">
                               <label for="cedente" class="form-label-strong" id="labelCedente">Cedente</label>
                               <select id="cedente" name="cedente_id" class="form-select">
-                                  <option value="" <?php echo $preselect_cliente_id === null ? 'selected' : ''; ?>>-- Selecione (Obrigatório p/ Registrar) --</option>
+                                  <option value="" <?php echo $preselect_cliente_id === null ? 'selected' : ''; ?>>Selecione o cedente</option>
                                   <?php foreach ($cedentes as $cedente): ?>
                                       <option value="<?php echo htmlspecialchars($cedente['id']); ?>" <?php echo ((int)$cedente['id'] === $preselect_cliente_id) ? 'selected' : ''; ?>><?php echo htmlspecialchars($cedente['nome']); ?></option>
                                   <?php endforeach; ?>
@@ -173,9 +225,9 @@ if ($preselect_cliente_id !== null) {
                               </select>
                           </div>
                           <div class="col-md-5" id="containerTomador" style="display: none;">
-                              <label for="tomador" class="form-label-strong">Tomador de Empréstimo (Sacado)</label>
+                              <label for="tomador" class="form-label-strong">Tomador do empréstimo</label>
                               <select id="tomador" name="tomador_id" class="form-select">
-                                  <option value="" <?php echo $preselect_cliente_id === null ? 'selected' : ''; ?>>-- Selecione Tomador --</option>
+                                  <option value="" <?php echo $preselect_cliente_id === null ? 'selected' : ''; ?>>Selecione o tomador</option>
                                   <?php foreach ($sacados as $sacado): ?>
                                       <option value="<?php echo htmlspecialchars($sacado['id']); ?>" <?php echo ((int)$sacado['id'] === $preselect_cliente_id) ? 'selected' : ''; ?>><?php echo htmlspecialchars($sacado['nome']); ?></option>
                                   <?php endforeach; ?>
@@ -187,56 +239,51 @@ if ($preselect_cliente_id !== null) {
                               </select>
                           </div>
                           <div class="col-md-4" id="containerTaxaPrincipal">
-                              <div id="taxaFieldContainer"><label for="taxaMensal" class="form-label-strong" id="labelTaxa">Taxa de Desconto (% a.m.)</label><div class="input-group"><button class="btn btn-outline-secondary" type="button" id="taxaDecrementBtn">-</button><input type="number" class="form-control" id="taxaMensal" name="taxaMensal" step="0.25" min="0" value="<?php echo htmlspecialchars($defaultTaxaMensal); ?>" required><button class="btn btn-outline-secondary" type="button" id="taxaIncrementBtn">+</button><button class="btn btn-outline-primary" type="button" id="btnAbrirModalTaxa" title="Descobrir taxa a partir de um valor líquido alvo" data-bs-toggle="modal" data-bs-target="#descobrirTaxaModal"><i class="bi bi-calculator"></i></button></div></div>
+                              <div id="taxaFieldContainer"><label for="taxaMensal" class="form-label-strong" id="labelTaxa">Taxa de desconto (% ao mês)</label><div class="input-group"><button class="btn btn-outline-secondary" type="button" id="taxaDecrementBtn">-</button><input type="number" class="form-control" id="taxaMensal" name="taxaMensal" step="0.25" min="0" value="<?php echo htmlspecialchars($defaultTaxaMensal); ?>" required><button class="btn btn-outline-secondary" type="button" id="taxaIncrementBtn">+</button><button class="btn btn-outline-primary" type="button" id="btnAbrirModalTaxa" title="Descobrir taxa a partir de um valor líquido alvo" data-bs-toggle="modal" data-bs-target="#descobrirTaxaModal"><i class="bi bi-calculator"></i></button></div></div>
                           </div>
                           <div class="col-md-3" id="containerDataOperacaoPrincipal">
-                              <div id="dataOperacaoFieldContainer"><label for="data_operacao" class="form-label-strong">Data Base de Cálculo</label><?php $dataOperacaoDefault = date('Y-m-d'); ?><input type="date" class="form-control" id="data_operacao" name="data_operacao" value="<?php echo $dataOperacaoDefault; ?>" required></div>
+                              <div id="dataOperacaoFieldContainer"><label for="data_operacao" class="form-label-strong">Data do cálculo</label><?php $dataOperacaoDefault = date('Y-m-d'); ?><input type="date" class="form-control" id="data_operacao" name="data_operacao" value="<?php echo $dataOperacaoDefault; ?>" required></div>
                           </div>
                           <div class="col-md-3 d-none" id="containerTemGarantiaPrincipal">
-                              <div id="temGarantiaFieldContainer"><label for="temGarantia" class="form-label-strong">Possui Garantia?</label><select id="temGarantia" name="tem_garantia" class="form-select"><option value="Nao" selected>Não</option><option value="Sim">Sim</option></select></div>
+                              <div id="temGarantiaFieldContainer"><label for="temGarantia" class="form-label-strong">Tem garantia?</label><select id="temGarantia" name="tem_garantia" class="form-select"><option value="Nao" selected>Não</option><option value="Sim">Sim</option></select></div>
                           </div>
                       </div>
                   </div>
-              </div>
-
-              <!-- Card 3: Tributação & Pagamento (somente Antecipação) -->
-              <div class="sim-card sim-card-tax" id="cardTributacao">
-                  <div class="sim-card-head">
-                      <span class="step-num">3</span>
-                      <h2>Tributação &amp; Pagamento</h2>
-                      <span class="head-meta">IOF e fluxo do dinheiro</span>
-                  </div>
-                  <div class="sim-card-body">
-                      <div class="row g-3 align-items-end">
-                          <div class="col-md-4" id="containerTipoPagamento"><label for="tipoPagamento" class="form-label-strong">Tipo de Pagamento</label><select id="tipoPagamento" name="tipoPagamento" class="form-select" required><option value="direto">Pagamento Direto (Devedor Notificado)</option><option value="escrow">Pagamento via Conta Escrow</option><option value="indireto">Pagamento Indireto (Repasse via Cedente)</option></select></div>
-                          <div class="col-md-4" id="containerIncorreIOF"><label for="incorreIOF" class="form-label-strong">Você Incorre Custo IOF?</label><select id="incorreIOF" name="incorreIOF" class="form-select"><option value="Sim">Sim</option><option value="Nao" selected>Não</option></select></div>
-                          <div class="col-md-4 cobrar-iof-wrapper d-none" id="containerCobrarIOF"><label for="cobrarIOF" class="form-label-strong">Cobrar IOF do Cliente?</label><select id="cobrarIOF" name="cobrarIOF" class="form-select"><option value="Sim">Sim (Taxa Extra)</option><option value="Nao">Não</option></select></div>
+                  <!-- Pagamento e IOF (somente Antecipação): quase nunca muda, fica recolhido -->
+                  <details class="sim-trib" id="cardTributacao">
+                      <summary>Pagamento e IOF <span class="resumo" id="tribResumo"></span></summary>
+                      <div class="sim-card-body">
+                          <div class="row g-3 align-items-end">
+                              <div class="col-md-4" id="containerTipoPagamento"><label for="tipoPagamento" class="form-label-strong">Como o devedor paga</label><select id="tipoPagamento" name="tipoPagamento" class="form-select" required><option value="direto">Direto a você (devedor notificado)</option><option value="escrow">Conta escrow</option><option value="indireto">Repasse pelo cedente</option></select></div>
+                              <div class="col-md-4" id="containerIncorreIOF"><label for="incorreIOF" class="form-label-strong">Você paga o IOF?</label><select id="incorreIOF" name="incorreIOF" class="form-select"><option value="Sim">Sim, é custo meu</option><option value="Nao" selected>Não</option></select></div>
+                              <div class="col-md-4" id="containerCobrarIOF"><label for="cobrarIOF" class="form-label-strong">Cobrar o IOF do cliente?</label><select id="cobrarIOF" name="cobrarIOF" class="form-select"><option value="Sim">Sim, desconta do líquido</option><option value="Nao">Não</option></select></div>
+                          </div>
                       </div>
-                  </div>
+                  </details>
               </div>
 
               <!-- Card de Empréstimo (mantém id e display original toggleados pelo JS) -->
               <fieldset class="sim-card sim-card-loan p-0 border-0 mb-4" id="emprestimoParamsSection" style="display: none;">
               <div class="sim-card-head">
                   <span class="step-num"><i class="bi bi-cash-coin"></i></span>
-                  <h2>Calculadora Flexível de Empréstimo</h2>
-                  <span class="head-meta">Configuração das parcelas</span>
+                  <h2>Empréstimo</h2>
+                  <span class="head-meta">valor, prazo e parcelas</span>
               </div>
               <div class="sim-card-body" style="background:#fafbfd;">
               
               <!-- Seletor de Modo de Cálculo -->
               <div class="row g-3 mb-3">
                   <div class="col-md-12">
-                      <label class="form-label fw-bold">O que você deseja descobrir?</label>
+                      <label class="form-label fw-bold">O que você quer descobrir?</label>
                       <div class="btn-group w-100" role="group" aria-label="Modo de Cálculo">
                           <input type="radio" class="btn-check" name="modoCalculo" id="modoDescobrirParcela" value="parcela" autocomplete="off" checked>
-                          <label class="btn btn-outline-secondary" for="modoDescobrirParcela">Descobrir Parcela</label>
+                          <label class="btn btn-outline-secondary" for="modoDescobrirParcela">Descobrir a parcela</label>
 
                           <input type="radio" class="btn-check" name="modoCalculo" id="modoDescobrirTaxa" value="taxa" autocomplete="off">
-                          <label class="btn btn-outline-secondary" for="modoDescobrirTaxa">Descobrir Taxa de Juros</label>
+                          <label class="btn btn-outline-secondary" for="modoDescobrirTaxa">Descobrir a taxa</label>
 
                           <input type="radio" class="btn-check" name="modoCalculo" id="modoDescobrirEmprestimo" value="emprestimo" autocomplete="off">
-                          <label class="btn btn-outline-secondary" for="modoDescobrirEmprestimo">Descobrir Valor do Empréstimo</label>
+                          <label class="btn btn-outline-secondary" for="modoDescobrirEmprestimo">Descobrir o valor</label>
                       </div>
                   </div>
               </div>
@@ -254,11 +301,11 @@ if ($preselect_cliente_id !== null) {
 
               <div class="row g-3 align-items-end">
                   <div class="col-lg col-md-6" id="containerValorEmprestimo">
-                      <label for="valorEmprestimo" class="form-label">Valor do Empréstimo (R$)</label>
+                      <label for="valorEmprestimo" class="form-label">Valor do empréstimo (R$)</label>
                       <input type="number" class="form-control" id="valorEmprestimo" name="valor_emprestimo" step="0.01" min="0.01" placeholder="10000.00">
                   </div>
                   <div class="col-lg col-md-6" id="containerValorParcela" style="display: none;">
-                      <label for="valorParcela" class="form-label text-primary fw-bold">Valor da Parcela (R$)</label>
+                      <label for="valorParcela" class="form-label text-primary fw-bold">Valor da parcela (R$)</label>
                       <input type="number" class="form-control border-primary" id="valorParcela" name="valor_parcela" step="0.01" min="0.01" placeholder="1000.00">
                   </div>
                   <div class="col-lg col-md-6">
@@ -271,11 +318,11 @@ if ($preselect_cliente_id !== null) {
                       </select>
                   </div>
                   <div class="col-lg col-md-6">
-                      <label for="quantidadeParcelas" class="form-label">Num. de Parcelas</label>
+                      <label for="quantidadeParcelas" class="form-label">Parcelas</label>
                       <input type="number" class="form-control" id="quantidadeParcelas" min="1" max="120" value="1">
                   </div>
                   <div class="col-lg col-md-6">
-                      <label for="dataPrimeiroVencimento" class="form-label">1º Vencimento</label>
+                      <label for="dataPrimeiroVencimento" class="form-label">1º vencimento</label>
                       <input type="date" class="form-control" id="dataPrimeiroVencimento">
                       <div class="invalid-feedback" id="dataPrimeiroVencimentoFeedback">Deve ser depois da data da operação.</div>
                   </div>
@@ -288,8 +335,8 @@ if ($preselect_cliente_id !== null) {
               </div>
               <div class="row g-3 mt-1">
                   <div class="col-md-12 text-end">
-                      <button type="button" class="btn btn-outline-danger btn-sm me-2" id="btnLimparRascunho"><i class="bi bi-trash"></i> Limpar / Nova Simulação</button>
-                      <button type="button" class="btn btn-primary" id="btnGerarParcelas"><i class="bi bi-gear-fill"></i> Gerar Parcelas</button>
+                      <button type="button" class="btn btn-outline-danger btn-sm me-2" id="btnLimparRascunho"><i class="bi bi-eraser"></i> Limpar</button>
+                      <button type="button" class="btn btn-primary" id="btnGerarParcelas"><i class="bi bi-calculator"></i> Calcular parcelas</button>
                   </div>
               </div>
 
@@ -331,21 +378,21 @@ if ($preselect_cliente_id !== null) {
               <div class="sim-card sim-card-titles" id="simStep4">
                   <div class="sim-card-head">
                       <span class="step-num">4</span>
-                      <h2 id="legendTitulos">Títulos a Descontar</h2>
-                      <span class="head-meta">Valores e datas</span>
+                      <h2 id="legendTitulos">Títulos</h2>
+                      <span class="head-meta" id="titulosResumo"></span>
                   </div>
                   <div class="sim-card-body p-0">
                       <div class="table-responsive">
                           <table class="table mb-0" id="titulosTable">
                               <thead>
                                   <tr>
-                                      <th scope="col">Valor Original (R$)</th>
-                                      <th scope="col">Data Vencimento</th>
-                                      <th scope="col">Sacado (Devedor)</th>
-                                      <th scope="col">Tipo Recebível</th>
-                                      <th scope="col" class="text-end" id="colHeaderValorPago">Valor Líquido Pago (R$)</th>
-                                      <th scope="col" class="text-center" style="width: 80px;">Dias Rest.</th>
-                                      <th scope="col" style="width: 50px;">Ação</th>
+                                      <th scope="col">Valor de face (R$)</th>
+                                      <th scope="col">Vencimento</th>
+                                      <th scope="col">Sacado</th>
+                                      <th scope="col">Tipo</th>
+                                      <th scope="col" class="text-end" id="colHeaderValorPago">Líquido (R$)</th>
+                                      <th scope="col">Dias</th>
+                                      <th scope="col"><span class="visually-hidden">Remover</span></th>
                                   </tr>
                               </thead>
                               <tbody id="titulosBody">
@@ -354,7 +401,7 @@ if ($preselect_cliente_id !== null) {
                                       <td><input type="date" name="titulo_data[]" class="form-control data-vencimento" required></td>
                                       <td>
                                           <select name="titulo_sacado[]" class="form-select sacado-select">
-                                              <option value="">-- Selecione Sacado --</option>
+                                              <option value="">Selecione o sacado</option>
                                               <?php foreach ($sacados as $sacado): ?>
                                                   <option value="<?php echo htmlspecialchars($sacado['id']); ?>"><?php echo htmlspecialchars($sacado['nome']); ?></option>
                                               <?php endforeach; ?>
@@ -385,9 +432,9 @@ if ($preselect_cliente_id !== null) {
                           </table>
                       </div>
                       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 border-top">
-                          <button type="button" class="btn btn-outline-success btn-sm" id="addTituloBtn"><i class="bi bi-plus-circle"></i> Adicionar Título</button>
-                          <button type="button" class="btn btn-sm" id="encontroContasBtn" style="display: none; background-color: #d2691e; color: white; border: 1px solid #b8621a;">
-                              <i class="bi bi-arrow-left-right"></i> Listar Recebíveis Indiretos
+                          <button type="button" class="btn btn-outline-success btn-sm" id="addTituloBtn"><i class="bi bi-plus-circle"></i> Adicionar título</button>
+                          <button type="button" class="btn btn-sm btn-outline-warning" id="encontroContasBtn" style="display: none;">
+                              <i class="bi bi-arrow-left-right"></i> Encontro de contas (recebíveis indiretos)
                           </button>
                       </div>
                       <div id="compensacaoInfo" class="px-3 pb-3" style="display: none;">
@@ -445,10 +492,10 @@ if ($preselect_cliente_id !== null) {
               </details>
 
               <!-- Fluxo de Caixa (collapse) -->
-              <details class="sim-collapsible">
-                  <summary><i class="bi bi-bar-chart-line"></i> Fluxo de Caixa por Mês <span class="text-muted small ms-auto">após calcular</span></summary>
+              <details class="sim-collapsible" id="retornoSection">
+                  <summary><i class="bi bi-calendar3"></i> Quando o dinheiro volta <span class="text-muted small ms-auto" id="retornoResumo">depois do cálculo</span></summary>
                   <div class="details-body">
-                      <div class="chart-wrapper"><canvas id="fluxoCaixaChart"></canvas></div>
+                      <ul class="sim-retorno" id="retornoLista"></ul>
                   </div>
               </details>
 
@@ -459,7 +506,7 @@ if ($preselect_cliente_id !== null) {
                       <td><input type="date" name="titulo_data[]" class="form-control data-vencimento" required disabled></td>
                       <td>
                           <select name="titulo_sacado[]" class="form-select sacado-select" disabled>
-                              <option value="">-- Selecione Sacado --</option>
+                              <option value="">Selecione o sacado</option>
                               <?php foreach ($sacados as $sacado): ?>
                                   <option value="<?php echo htmlspecialchars($sacado['id']); ?>"><?php echo htmlspecialchars($sacado['nome']); ?></option>
                               <?php endforeach; ?>
@@ -484,7 +531,7 @@ if ($preselect_cliente_id !== null) {
                       </td>
                       <td class="valor-pago-cell">--</td>
                       <td class="dias-restantes-cell"></td>
-                      <td><button type="button" class="btn btn-danger btn-sm remove-row-btn" title="Remover Título" disabled><i class="bi bi-trash"></i></button></td>
+                      <td><button type="button" class="btn btn-danger btn-sm remove-row-btn" title="Remover título" aria-label="Remover título" disabled><i class="bi bi-trash"></i></button></td>
                   </tr>
               </table>
 
@@ -496,16 +543,13 @@ if ($preselect_cliente_id !== null) {
               <div class="sim-summary-panel" id="summaryPanel">
 
                   <div class="sim-summary-head">
-                      <h3>Resumo da Simulação</h3>
+                      <h3>Resumo</h3>
                       <span class="badge bg-light text-primary" id="summaryModeBadge">Antecipação</span>
                   </div>
 
                   <!-- Resumo da simulação de Empréstimo (controlado por JS via #resumoEmprestimoSection) -->
                   <div id="resumoEmprestimoSection" class="sim-loan-resumo" style="display: none;">
-                      <div class="sim-loan-resumo-head">
-                          <span class="badge bg-light text-primary resumo-modo-badge" id="resumoModoBadge">Modo: Descobrir Parcela</span>
-                          <div class="sim-loan-resumo-desc small text-muted mt-1" id="resumoModoDescricao">O resultado principal aparece destacado conforme o modo selecionado.</div>
-                      </div>
+                      <div class="d-none"><span id="resumoModoBadge"></span><span id="resumoModoDescricao"></span></div>
                       <div class="sim-loan-resumo-grid">
                           <div class="resumo-item-card" id="resumoItemPv">
                               <small class="text-muted d-block">Empréstimo</small>
@@ -520,11 +564,11 @@ if ($preselect_cliente_id !== null) {
                               <span class="fw-bold" id="resumoPrazo">--</span>
                           </div>
                           <div class="resumo-item-card" id="resumoItemTaxa">
-                              <small class="text-muted d-block">Taxa a.m.</small>
-                              <span class="fw-bold text-danger" id="resumoTaxa">--</span>
+                              <small class="text-muted d-block">Taxa ao mês</small>
+                              <span class="fw-bold" id="resumoTaxa">--</span>
                           </div>
                           <div class="resumo-item-card" id="resumoItemTotal">
-                              <small class="text-muted d-block">Total a Pagar</small>
+                              <small class="text-muted d-block">Total a pagar</small>
                               <span class="fw-bold" id="resumoTotal">--</span>
                           </div>
                           <div class="resumo-item-card" id="resumoItemLucro">
@@ -535,73 +579,40 @@ if ($preselect_cliente_id !== null) {
                   </div>
 
                   <div class="sim-summary-hero">
-                      <div class="hero-label">Total líquido pago</div>
+                      <div class="hero-label">Entregar ao cliente</div>
                       <div class="hero-value" id="resTotalLiquido">--</div>
-                      <div class="hero-sub">Valor a entregar ao cliente</div>
+                      <div class="hero-sub" id="heroSub">já descontados juros e IOF</div>
                   </div>
 
-                  <div class="sim-summary-grid">
-                      <div class="sim-cell cell-profit cell-span">
-                          <div class="cell-label"><i class="bi bi-arrow-up-right"></i> Lucro líquido</div>
-                          <div class="cell-value" id="resTotalLucro">--</div>
-                      </div>
-                      <div class="sim-cell cell-profit">
-                          <div class="cell-label">Margem (%)</div>
-                          <div class="cell-value" id="resMargemTotal">--</div>
-                      </div>
-                      <div class="sim-cell cell-profit">
-                          <div class="cell-label">Retorno mensal</div>
-                          <div class="cell-value" id="resRetornoMensal">--</div>
-                      </div>
-                      <div class="sim-cell">
-                          <div class="cell-label">Total Original</div>
-                          <div class="cell-value" id="resTotalOriginal">--</div>
-                      </div>
-                      <div class="sim-cell">
-                          <div class="cell-label">Vl. Presente</div>
-                          <div class="cell-value" id="resTotalPresente">--</div>
-                      </div>
-                      <div class="sim-cell">
-                          <div class="cell-label">Média Dias</div>
-                          <div class="cell-value" id="resMediaDias">--</div>
-                      </div>
-                      <div class="sim-cell cell-warn" id="containerResTotalIOF">
-                          <div class="cell-label"><i class="bi bi-receipt"></i> IOF Calc.</div>
-                          <div class="cell-value" id="resTotalIOF">--</div>
-                      </div>
-
-                      <div class="sim-cell cell-warn cell-span" id="compensacaoRow" style="display: none;">
-                          <div class="row g-2 m-0">
-                              <div class="col-6 p-0 pe-2">
-                                  <div class="cell-label">Antecipação</div>
-                                  <div class="cell-value" id="resAntecipacao">--</div>
-                              </div>
-                              <div class="col-6 p-0 ps-2 border-start">
-                                  <div class="cell-label" style="color: var(--sim-profit);">Crédito Antecipação</div>
-                                  <div class="cell-value" id="resCreditoAntecipacao" style="color: var(--sim-profit);">--</div>
-                              </div>
-                          </div>
-                      </div>
+                  <div class="sim-ganho" id="simGanho">
+                      <div class="l">Você ganha</div>
+                      <div class="v" id="resTotalLucro">--</div>
+                      <div class="d"><span id="resMargemTotal">--</span> sobre <span class="so-antec">o valor de face</span><span class="so-empr">o total das parcelas</span> · <span id="resRetornoMensal">--</span> ao mês</div>
                   </div>
+
+                  <div class="sim-conta-t">Como chegou nesse valor</div>
+                  <ul class="sim-conta">
+                      <li><span class="l"><span class="so-antec">Valor de face dos títulos</span><span class="so-empr">Total das parcelas</span></span><span class="v" id="resTotalOriginal">--</span></li>
+                      <li><span class="l">Valor presente (após juros)</span><span class="v" id="resTotalPresente">--</span></li>
+                      <li id="containerResTotalIOF"><span class="l">IOF</span><span class="v" id="resTotalIOF">--</span></li>
+                      <li id="compensacaoRow" class="is-comp" style="display: none;"><span class="l">Encontro de contas: abatido <b id="resAntecipacao">--</b>, crédito</span><span class="v" id="resCreditoAntecipacao">--</span></li>
+                      <li><span class="l">Prazo médio</span><span class="v" id="resMediaDias">--</span></li>
+                  </ul>
 
                   <div id="error-message" class="alert alert-danger d-none mx-3" role="alert"></div>
 
                   <div class="sim-summary-actions">
-                      <button type="button" id="calculateBtn" class="btn btn-primary btn-lg"><i class="bi bi-calculator"></i> Calcular Totais</button>
-                      <div class="btn-row">
-                          <button type="button" id="exportPdfClienteBtn" class="btn btn-outline-secondary btn-sm" disabled><i class="bi bi-file-earmark-person"></i> Gerar PDF Simulação Cliente</button>
-                      </div>
-
-                      <hr class="sim-actions-divider">
-
-                      <button type="button" id="registerBtn" class="btn btn-success" disabled><i class="bi bi-check-lg"></i> Registrar Operação</button>
+                      <button type="button" id="registerBtn" class="btn btn-success btn-lg" disabled><i class="bi bi-check-lg"></i> Registrar operação</button>
                       <div class="form-check mt-1" id="containerNotificarSacado">
                           <input class="form-check-input" type="checkbox" id="notificar_sacado" name="notificar_sacado" checked>
-                          <label class="form-check-label small" for="notificar_sacado">
-                              <i class="bi bi-envelope"></i> Notificar Sacado(s) por E-mail após o registro
-                          </label>
+                          <label class="form-check-label small" for="notificar_sacado">Avisar os sacados por e-mail depois de registrar</label>
                       </div>
                       <div id="register-feedback" class="text-center small mt-1" style="min-height: 1.2em;"></div>
+                      <div class="btn-row">
+                          <button type="button" id="calculateBtn" class="btn btn-outline-primary btn-sm"><i class="bi bi-arrow-repeat"></i> Recalcular</button>
+                          <button type="button" id="exportPdfClienteBtn" class="btn btn-outline-secondary btn-sm" disabled><i class="bi bi-file-earmark-person"></i> PDF para o cliente</button>
+                      </div>
+                      <div class="sim-calculando" id="simCalculando" aria-live="polite"></div>
                   </div>
               </div>
           </div>
@@ -754,6 +765,7 @@ if ($preselect_cliente_id !== null) {
   </script>
   <script src="financeMath.js?v=<?= rawurlencode($financeMathVersion) ?>" onerror="window.__financeMathLoadFailed = true;"></script>
   <script>
+      const TAXA_PADRAO = <?php echo json_encode(number_format((float) $defaultTaxaMensal, 2, '.', '')); ?>;
       // --- Funções para formatar moeda em JavaScript (MOVIDA PARA CIMA) ---
       function formatCurrencyJS(value) {
           if (typeof value === 'number') {
@@ -807,7 +819,6 @@ if ($preselect_cliente_id !== null) {
       const dataOperacaoInput = document.getElementById('data_operacao');
       const incorreIOFSelect = document.getElementById('incorreIOF');
       const cobrarIOFSelect = document.getElementById('cobrarIOF');
-      const cobrarIofWrapper = document.querySelector('.cobrar-iof-wrapper');
       const notasInput = document.getElementById('notas');
       const titulosBody = document.getElementById('titulosBody');
       const addTituloBtn = document.getElementById('addTituloBtn');
@@ -826,12 +837,12 @@ if ($preselect_cliente_id !== null) {
       const resCreditoAntecipacao = document.getElementById('resCreditoAntecipacao');
       const compensacaoRow = document.getElementById('compensacaoRow');
       const errorMessageDiv = document.getElementById('error-message');
-      const chartCanvas = document.getElementById('fluxoCaixaChart');
+      const simCalculando = document.getElementById('simCalculando');
       const chartImageDataInput = document.getElementById('chartImageData');
       const registerFeedback = document.getElementById('register-feedback');
       const exportPdfClienteBtn = document.getElementById('exportPdfClienteBtn');
 
-      let myFluxoChart = null; let calculationResults = null; let lastInputDataForRegister = null;
+      let calculationResults = null; let lastInputDataForRegister = null;
 
       // --- Elementos do Encontro de Contas ---
       const encontroContasBtn = document.getElementById('encontroContasBtn');
@@ -1102,14 +1113,14 @@ if ($preselect_cliente_id !== null) {
           containerValorEmprestimo.style.display = modo === 'emprestimo' ? 'none' : 'block';
 
           if (modo === 'parcela') {
-              campoCalculadoHint.textContent = 'A parcela calculada automaticamente aparece destacada no resumo abaixo.';
+              campoCalculadoHint.textContent = 'A parcela é calculada sozinha e aparece em destaque no resumo.';
               campoCalculadoHint.classList.remove('d-none');
           } else if (modo === 'taxa') {
               containerTaxaEmprestimo.style.display = 'none';
-              campoCalculadoHint.textContent = 'A taxa calculada automaticamente foi ocultada no topo e destacada no resumo abaixo.';
+              campoCalculadoHint.textContent = 'A taxa é calculada sozinha e aparece em destaque no resumo.';
               campoCalculadoHint.classList.remove('d-none');
           } else if (modo === 'emprestimo') {
-              campoCalculadoHint.textContent = 'O campo superior do valor do empréstimo foi ocultado e o resultado calculado aparece destacado no resumo abaixo.';
+              campoCalculadoHint.textContent = 'O valor do empréstimo é calculado sozinho e aparece em destaque no resumo.';
               campoCalculadoHint.classList.remove('d-none');
           }
       }
@@ -1349,7 +1360,7 @@ if ($preselect_cliente_id !== null) {
           valorParcelaInput.value = '';
           quantidadeParcelasInput.value = '1';
           frequenciaParcelasSelect.value = 'mensal';
-          taxaMensalInput.value = '5.00';
+          taxaMensalInput.value = TAXA_PADRAO;
           document.querySelector('input[name="modoCalculo"][value="parcela"]').checked = true;
           const today = new Date();
           today.setDate(today.getDate() + 30);
@@ -1401,7 +1412,25 @@ if ($preselect_cliente_id !== null) {
       }
 
       // --- Funções do Empréstimo ---
-      
+
+      // Títulos da antecipação ficam guardados enquanto o modo é Empréstimo (a tabela vira a das parcelas).
+      let titulosGuardados = null;
+      function guardarTitulosAntecipacao() {
+          if (titulosGuardados) return;
+          titulosGuardados = document.createDocumentFragment();
+          [...titulosBody.children].forEach(tr => titulosGuardados.appendChild(tr));
+      }
+      function restaurarTitulosAntecipacao() {
+          if (!titulosGuardados) return;
+          titulosBody.innerHTML = '';
+          if (titulosGuardados.childNodes.length) {
+              titulosBody.appendChild(titulosGuardados);
+          } else {
+              addTituloBtn.click();
+          }
+          titulosGuardados = null;
+      }
+
       function toggleModoOperacao() {
           const labelTaxa = document.getElementById('labelTaxa');
           const containerCedente = document.getElementById('containerCedente');
@@ -1422,19 +1451,19 @@ if ($preselect_cliente_id !== null) {
           }
 
           if (tipoEmprestimoRadio.checked) {
+              guardarTitulosAntecipacao();
               emprestimoParamsSection.style.display = 'block';
               addTituloBtn.style.display = 'none';
               posicionarCamposLayoutEmprestimo();
               syncGarantiaVisibility();
 
               // Updates text and visibility
-              labelTaxa.textContent = 'Taxa de Juros (% a.m.)';
-              legendTitulos.textContent = 'Parcelas do Empréstimo';
+              labelTaxa.textContent = 'Taxa de juros (% ao mês)';
+              legendTitulos.textContent = 'Parcelas do empréstimo';
               containerCedente.style.display = 'none';
               containerTomador.style.display = 'block';
               colHeaderValorPago.style.display = 'none';
               containerIncorreIOF.style.display = 'none';
-              containerCobrarIOF.classList.add('d-none'); // Hide cobrar IOF for loans
               containerTipoPagamento.style.display = 'none';
               containerNotificarSacado.classList.add('d-none');
               containerResTotalIOF.style.display = 'none';
@@ -1458,6 +1487,7 @@ if ($preselect_cliente_id !== null) {
               updateModoFlexivel(); // Inicializa os campos da calc flexível
 
           } else {
+              restaurarTitulosAntecipacao();
               emprestimoParamsSection.style.display = 'none';
               if (resumoEmprestimoSection) resumoEmprestimoSection.style.display = 'none';
               addTituloBtn.style.display = 'inline-block';
@@ -1465,18 +1495,15 @@ if ($preselect_cliente_id !== null) {
               syncGarantiaVisibility();
               resetVisualModoFlexivel();
 
-              labelTaxa.textContent = 'Taxa de Desconto (% a.m.)';
-              legendTitulos.textContent = 'Títulos a Descontar';
+              labelTaxa.textContent = 'Taxa de desconto (% ao mês)';
+              legendTitulos.textContent = 'Títulos';
               containerCedente.style.display = 'block';
               containerTomador.style.display = 'none';
               colHeaderValorPago.style.display = '';
               containerIncorreIOF.style.display = 'block';
-              if (document.getElementById('incorreIOF').value === 'Sim') {
-                  containerCobrarIOF.classList.remove('d-none');
-              }
               containerTipoPagamento.style.display = 'block';
               containerNotificarSacado.classList.remove('d-none');
-              containerResTotalIOF.style.display = 'block';
+              containerResTotalIOF.style.display = '';
               if (cardTributacao) cardTributacao.style.display = '';
 
               titulosBody.querySelectorAll('.valor-pago-cell').forEach(el => el.style.display = '');
@@ -1579,7 +1606,6 @@ if ($preselect_cliente_id !== null) {
           registerFeedback.className = 'mt-2';
           this.classList.remove('is-invalid');
       });
-      function toggleCobrarIofVisibility(){if(incorreIOFSelect.value==='Nao'){cobrarIofWrapper.classList.remove('d-none');cobrarIOFSelect.disabled=false;}else{cobrarIofWrapper.classList.add('d-none');}} incorreIOFSelect.addEventListener('change',toggleCobrarIofVisibility);document.addEventListener('DOMContentLoaded',toggleCobrarIofVisibility);
 
       // --- Funções do Encontro de Contas ---
       async function checkEncontroContasVisibility() {
@@ -2087,7 +2113,7 @@ if ($preselect_cliente_id !== null) {
                   taxa_antecipacao: compensacaoAtiva.taxa_antecipacao
               };
           }
-          calculateBtn.disabled = true; calculateBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Calc...'; registerBtn.disabled=true;
+          calculateBtn.disabled = true; simCalculando.textContent = 'Calculando…'; registerBtn.disabled=true;
           try {
               const response = await fetch('calculate.php', {method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(data)});
               if(!response.ok){let eTxt=`Erro HTTP ${response.status}`;try{eTxt=(await response.json()).error||eTxt;}catch(_){}throw new Error(eTxt);}
@@ -2130,7 +2156,7 @@ if ($preselect_cliente_id !== null) {
                    resMargemTotal.textContent=results.totalLucroPercentual??'--';
                    resRetornoMensal.textContent=results.retornoMensalFormatado??'--';
 
-                   [resTotalLucro,resMargemTotal,resRetornoMensal].forEach(el=>{el.className='value';if(typeof results.isProfit!=='undefined'){el.classList.add(results.isProfit?'profit':'loss');}});
+                   document.getElementById('simGanho').classList.toggle('is-loss', results.isProfit === false);
 
                    const currentRows = titulosBody.querySelectorAll('tr');
                    if (results.calculatedTitlesDetails && Array.isArray(results.calculatedTitlesDetails)) {
@@ -2161,14 +2187,7 @@ if ($preselect_cliente_id !== null) {
                        console.warn("calculatedTitlesDetails ausente/inválido.");
                    }
 
-                   // Chamada para updateChart com os novos arrays para o gráfico
-                   // O updateChart agora espera 3 arrays de dados: emprestado, retornado, lucro
-                   updateChart(
-                       results.chartLabels || [],
-                       results.chartDataCapitalEmprestado || [],
-                       results.chartDataCapitalRetornado || [],
-                       results.chartDataLucro || []
-                   );
+                   renderRetorno(results.chartLabels || [], results.chartDataCapitalRetornado || []);
 
                    calculationResults=results;
                    lastInputDataForRegister=data;
@@ -2184,7 +2203,7 @@ if ($preselect_cliente_id !== null) {
               clearResultsAndRegister();
           } finally {
               calculateBtn.disabled=false;
-              calculateBtn.textContent='Calcular Totais';
+              simCalculando.textContent='';
           }
       }
 
@@ -2209,8 +2228,8 @@ if ($preselect_cliente_id !== null) {
           resAntecipacao.textContent='--';
           resCreditoAntecipacao.textContent='--';
           compensacaoRow.style.display = 'none';
-          [resTotalLucro,resMargemTotal,resRetornoMensal].forEach(el=>el.className='value');
-          if(myFluxoChart){myFluxoChart.destroy();myFluxoChart=null;}
+          document.getElementById('simGanho').classList.remove('is-loss');
+          renderRetorno([], []);
           // Removido: errorMessageDiv.classList.add('d-none'); - para não esconder mensagens de erro
           form.querySelectorAll('.is-invalid').forEach(el=>el.classList.remove('is-invalid'));
           titulosBody.querySelectorAll('.dias-restantes-cell').forEach(cell => { cell.textContent = ''; });
@@ -2248,6 +2267,7 @@ if ($preselect_cliente_id !== null) {
               }
           }
           lastInputDataForRegister.tipo_pagamento = tipoPagamentoSelect.value;
+          lastInputDataForRegister.notas = notasInput.value.trim();
           lastInputDataForRegister.data_operacao = dataOperacaoInput.value;
           lastInputDataForRegister.incorreIOF = isEmprestimo ? 'Nao' : incorreIOFSelect.value;
           lastInputDataForRegister.cobrarIOF = isEmprestimo ? 'Nao' : cobrarIOFSelect.value;
@@ -2493,118 +2513,16 @@ if ($preselect_cliente_id !== null) {
           }
       }
 
-      // --- Função updateChart (AGORA COM TRÊS BARRAS E LABELS DE MÊS) ---
-      // Esta é a versão da função updateChart que deve estar no seu arquivo.
-      // Substitua a versão existente no seu index.php por esta.
-      function updateChart(labels, dataEmprestado, dataRetornado, dataLucro) {
-          if (myFluxoChart) { myFluxoChart.destroy(); myFluxoChart = null; }
-
-          // Validação robusta para garantir que todos os arrays de dados são válidos e consistentes
-          if (!labels || !Array.isArray(labels) || labels.length === 0 ||
-              !dataEmprestado || !Array.isArray(dataEmprestado) || dataEmprestado.length !== labels.length ||
-              !dataRetornado || !Array.isArray(dataRetornado) || dataRetornado.length !== labels.length ||
-              !dataLucro || !Array.isArray(dataLucro) || dataLucro.length !== labels.length
-          ) {
-              console.warn("Dados inválidos ou inconsistentes para o gráfico. Gráfico não será renderizado.");
-              if(chartCanvas){ const ctx = chartCanvas.getContext('2d'); if(ctx) ctx.clearRect(0, 0, chartCanvas.width, chartCanvas.height); }
-              return;
-          }
-
-          if (!chartCanvas) { console.error("Canvas do gráfico não encontrado!"); return; }
-          const ctx = chartCanvas.getContext('2d'); if (!ctx) { console.error("Contexto 2D do gráfico não obtido."); return; }
-          try {
-              myFluxoChart = new Chart(ctx, {
-                  type: 'bar',
-                  data: {
-                      labels: labels, // 'labels' agora contém os nomes dos meses
-                      datasets: [
-                          {
-                              label: 'Capital Emprestado (Saída)',
-                              data: dataEmprestado,
-                              backgroundColor: 'rgba(108, 117, 125, 0.7)', // Cinza
-                              borderColor: 'rgba(108, 117, 125, 1)',
-                              borderWidth: 1,
-                              order: 3 // Ordem para empilhamento ou exibição
-                          },
-                          {
-                              label: 'Capital Retornado (Entrada)',
-                              data: dataRetornado,
-                              backgroundColor: 'rgba(0, 123, 255, 0.7)', // Azul
-                              borderColor: 'rgba(0, 123, 255, 1)',
-                              borderWidth: 1,
-                              order: 2
-                          },
-                          {
-                              label: 'Lucro Líquido',
-                              data: dataLucro,
-                              backgroundColor: 'rgba(25, 135, 84, 0.7)', // Verde
-                              borderColor: 'rgba(25, 135, 84, 1)',
-                              borderWidth: 1,
-                              order: 1
-                          }
-                      ]
-                  },
-                  options: {
-                      responsive: true,
-                      maintainAspectRatio: false,
-                      scales: {
-                          y: {
-                              beginAtZero: true,
-                              ticks: {
-                                  callback: function(value) {
-                                      return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 0, maximumFractionDigits: 0 });
-                                  }
-                              }
-                          },
-                          x: {
-                              // O Chart.js usará os rótulos diretamente do array 'labels'.
-                          }
-                      },
-                      plugins: {
-                          legend: {
-                              display: true,
-                              position: 'bottom',
-                              labels: {
-                                  generateLabels: function(chart) {
-                                      const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                                      return chart.data.datasets.map((ds, i) => {
-                                          const total = (ds.data || []).reduce((a, b) => a + (Number(b) || 0), 0);
-                                          const meta = chart.getDatasetMeta(i);
-                                          return {
-                                              text: ds.label + ' — ' + fmt(total),
-                                              fillStyle: ds.backgroundColor,
-                                              strokeStyle: ds.borderColor,
-                                              lineWidth: ds.borderWidth,
-                                              hidden: meta.hidden === true,
-                                              datasetIndex: i
-                                          };
-                                      });
-                                  }
-                              }
-                          },
-                          tooltip: {
-                              callbacks: {
-                                  title: function(context) {
-                                      return context[0].label; // Título é o nome do mês
-                                  },
-                                  label: function(context) {
-                                      let label = context.dataset.label || '';
-                                      if (label) { label += ': '; }
-                                      if (context.parsed.y !== null) {
-                                          label += context.parsed.y.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                                      }
-                                      return label;
-                                  }
-                              }
-                          }
-                      }
-                  }
-              });
-          } catch (chartError) {
-              console.error("Erro Chart.js ao criar o gráfico:", chartError);
-              errorMessageDiv.textContent='Erro ao renderizar gráfico: '+chartError.message;
-              errorMessageDiv.classList.remove('d-none');
-          }
+      // --- Quando o dinheiro volta: mês a mês, a partir dos mesmos dados do cálculo ---
+      function renderRetorno(meses, valores) {
+          const lista = document.getElementById('retornoLista');
+          const resumo = document.getElementById('retornoResumo');
+          const linhas = meses.map((mes, i) => ({ mes, valor: Number(valores[i]) || 0 })).filter(l => l.valor > 0);
+          if (!linhas.length) { lista.innerHTML = ''; resumo.textContent = 'depois do cálculo'; return; }
+          const total = linhas.reduce((t, l) => t + l.valor, 0);
+          lista.innerHTML = linhas.map(l => `<li><span>${l.mes}</span><span>${formatCurrencyJS(l.valor)}</span></li>`).join('')
+              + `<li><span>Total</span><span>${formatCurrencyJS(total)}</span></li>`;
+          resumo.textContent = `${linhas.length} ${linhas.length === 1 ? 'mês' : 'meses'} · ${formatCurrencyJS(total)}`;
       }
 
       // --- Listener para Botão PDF Cliente (type="button") ---
@@ -2690,22 +2608,6 @@ if (exportPdfClienteBtn) { // Verifica se o botão existe no HTML
            obs.observe(registerBtn, { attributes: true, attributeFilter: ['disabled'] });
        }
 
-       /* Abre automaticamente o <details> do Fluxo de Caixa quando há cálculo concluído. */
-       const fluxoCanvas = document.getElementById('fluxoCaixaChart');
-       const fluxoDetails = fluxoCanvas ? fluxoCanvas.closest('details') : null;
-       const totalLiquidoEl = document.getElementById('resTotalLiquido');
-       if (fluxoDetails && totalLiquidoEl) {
-           const obsChart = new MutationObserver(() => {
-               const v = (totalLiquidoEl.textContent || '').trim();
-               if (v && v !== '--') {
-                   fluxoDetails.open = true;
-               } else {
-                   fluxoDetails.open = false;
-               }
-           });
-           obsChart.observe(totalLiquidoEl, { childList: true, characterData: true, subtree: true });
-       }
-
        /* Sincroniza o badge de modo no painel sticky com o radio selecionado. */
        function syncModoBadge() {
            if (!summaryPanel || !summaryModeBadge) return;
@@ -2721,96 +2623,104 @@ if (exportPdfClienteBtn) { // Verifica se o botão existe no HTML
        if (tipoEmprestimo) tipoEmprestimo.addEventListener('change', syncModoBadge);
        syncModoBadge();
 
-       /* Stepper visual: marca etapas como concluídas conforme campos preenchidos. */
-       const stepper = document.getElementById('simStepper');
-       function syncStepper() {
-           if (!stepper) return;
-           const steps = stepper.querySelectorAll('li');
-           const cedente = document.getElementById('cedente');
-           const tomador = document.getElementById('tomador');
-           const tipoPag = document.getElementById('tipoPagamento');
-           const titulosBody = document.getElementById('titulosBody');
-           const isLoan = tipoEmprestimo && tipoEmprestimo.checked;
-           const tipoOk = true; // sempre selecionado
-           const clienteOk = isLoan ? !!(tomador && tomador.value) : !!(cedente && cedente.value);
-           const tributacaoOk = isLoan ? true : !!(tipoPag && tipoPag.value);
-           const titulosOk = !!(titulosBody && titulosBody.querySelector('input.valor-original') && titulosBody.querySelector('input.valor-original').value);
-           const conferirOk = registerBtn && !registerBtn.disabled;
-           const states = [tipoOk, clienteOk, tributacaoOk, titulosOk, conferirOk];
-           let activeSet = false;
-           steps.forEach((li, idx) => {
-               li.classList.remove('is-active', 'is-done');
-               if (states[idx]) {
-                   li.classList.add('is-done');
-                   const num = li.querySelector('.step-num');
-                   if (num) num.innerHTML = '<i class="bi bi-check"></i>';
-               } else {
-                   const num = li.querySelector('.step-num');
-                   if (num) num.textContent = String(idx + 1);
-                   if (!activeSet) {
-                       li.classList.add('is-active');
-                       activeSet = true;
-                   }
-               }
-           });
-       }
-       /* Hooks de mudança em campos-chave para atualizar o stepper */
-       ['cedente', 'tomador', 'tipoPagamento', 'tipoAntecipacao', 'tipoEmprestimo'].forEach(id => {
-           const el = document.getElementById(id);
-           if (el) el.addEventListener('change', syncStepper);
-       });
-       const titulosBodyEl = document.getElementById('titulosBody');
-       if (titulosBodyEl) titulosBodyEl.addEventListener('input', syncStepper);
-       if (registerBtn) {
-           const obsStep = new MutationObserver(syncStepper);
-           obsStep.observe(registerBtn, { attributes: true, attributeFilter: ['disabled'] });
-       }
-       syncStepper();
    })();
    </script>
 
    <script>
-   /* Stepper clicável + aviso de resumo desatualizado (não interfere no syncStepper). */
-   document.addEventListener('DOMContentLoaded', function () {
-       // 1) Stepper clicável: rola suavemente até a seção correspondente.
-       const stepTargets = { '1': 'simStep1', '2': 'simStep2', '3': 'cardTributacao', '4': 'simStep4', '5': 'summaryPanel' };
-       document.querySelectorAll('#simStepper li[data-step]').forEach(function (li) {
-           li.style.cursor = 'pointer';
-           li.setAttribute('role', 'button');
-           li.setAttribute('title', 'Ir para esta etapa');
-           li.addEventListener('click', function () {
-               const target = document.getElementById(stepTargets[li.dataset.step]);
-               if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-           });
-       });
+   /* Cálculo automático, resumos de linha e barra do celular. */
+   (function () {
+       const form = document.getElementById('calculationForm');
+       const titulosBody = document.getElementById('titulosBody');
+       const dataOp = document.getElementById('data_operacao');
+       const taxa = document.getElementById('taxaMensal');
+       const tipoAntecipacao = document.getElementById('tipoAntecipacao');
+       const tipoEmprestimo = document.getElementById('tipoEmprestimo');
+       const isLoan = () => tipoEmprestimo.checked;
+       // Campos que não mudam o cálculo
+       const IGNORAR = '#notas, #arquivos, #descricaoArquivos, #notificar_sacado, #renovacaoAtiva, #renovacaoParcelas';
+       const ESPERA_MS = 600;
+       let timer = null;
 
-       // 2) Aviso de resumo desatualizado: após calcular, se algum campo mudar,
-       //    avisa que é preciso recalcular antes de registrar.
-       const summaryPanel = document.getElementById('summaryPanel');
-       const registerBtn = document.getElementById('registerBtn');
-       const calcForm = document.getElementById('calculationForm');
-       if (summaryPanel && registerBtn && calcForm) {
-           const staleBar = document.createElement('div');
-           staleBar.id = 'simStaleWarning';
-           staleBar.style.cssText = 'display:none;background:#fff3d6;color:#8a5a00;font-size:.8rem;font-weight:600;padding:8px 14px;border-top:1px solid #f1d999;text-align:center;';
-           staleBar.innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i> Os valores mudaram. Clique em <b>Calcular Totais</b> para atualizar o resumo.';
-           const actions = summaryPanel.querySelector('.sim-summary-actions');
-           if (actions) { actions.parentNode.insertBefore(staleBar, actions); } else { summaryPanel.appendChild(staleBar); }
-
-           let calcFresh = false;
-           // registerBtn habilitado = cálculo concluído com sucesso.
-           new MutationObserver(function () {
-               if (!registerBtn.disabled) { calcFresh = true; staleBar.style.display = 'none'; }
-           }).observe(registerBtn, { attributes: true, attributeFilter: ['disabled'] });
-
-           calcForm.addEventListener('input', function (e) {
-               if (!calcFresh) return;
-               if (e.target.closest('.sim-summary-actions')) return;
-               calcFresh = false;
-               staleBar.style.display = 'block';
+       function titulosProntos() {
+           const rows = [...titulosBody.querySelectorAll('tr')];
+           return rows.length > 0 && rows.every(tr => {
+               const v = tr.querySelector('.valor-original');
+               const d = tr.querySelector('.data-vencimento');
+               return v && d && parseValorBR(v.value) > 0 && d.value && d.value >= dataOp.value;
            });
        }
-   });
+       // Mesmas regras do "Calcular parcelas", checadas em silêncio (sem alert).
+       function emprestimoPronto() {
+           const pv = parseFloat(document.getElementById('valorEmprestimo').value);
+           const freq = document.getElementById('frequenciaParcelas').value;
+           const qtd = freq === 'pagamento_unico' ? 1 : parseInt(document.getElementById('quantidadeParcelas').value, 10);
+           const venc = document.getElementById('dataPrimeiroVencimento').value;
+           return pv > 0 && qtd > 0 && !!venc && venc > dataOp.value && parseFloat(taxa.value) >= 0;
+       }
+       function calcularSozinho() {
+           if (isLoan()) {
+               if (emprestimoPronto()) document.getElementById('btnGerarParcelas').click();
+               return;
+           }
+           if (taxa.value !== '' && dataOp.value && titulosProntos()) updateCalculations();
+       }
+       function agendar(e) {
+           if (e && e.target && e.target.closest && e.target.closest(IGNORAR)) return;
+           clearTimeout(timer);
+           timer = setTimeout(calcularSozinho, ESPERA_MS);
+       }
+       form.addEventListener('input', agendar);
+       form.addEventListener('change', agendar);
+       [tipoAntecipacao, tipoEmprestimo].forEach(r => r.addEventListener('change', agendar));
+       ['taxaDecrementBtn', 'taxaIncrementBtn', 'addTituloBtn'].forEach(id => document.getElementById(id).addEventListener('click', agendar));
+       titulosBody.addEventListener('click', e => { if (e.target.closest('.remove-row-btn')) agendar(); });
+
+       // "Pagamento e IOF · direto a você · IOF cobrado do cliente"
+       const tribResumo = document.getElementById('tribResumo');
+       function syncTribResumo() {
+           const pag = document.getElementById('tipoPagamento');
+           const paga = document.getElementById('incorreIOF').value === 'Sim';
+           const cobra = document.getElementById('cobrarIOF').value === 'Sim';
+           const iof = cobra ? 'IOF cobrado do cliente' : 'IOF não cobrado do cliente';
+           tribResumo.textContent = '· ' + pag.options[pag.selectedIndex].text.toLowerCase() + ' · ' + iof + (paga ? ' · IOF é custo seu' : '');
+       }
+       ['tipoPagamento', 'incorreIOF', 'cobrarIOF'].forEach(id => document.getElementById(id).addEventListener('change', syncTribResumo));
+       syncTribResumo();
+
+       // "3 títulos · R$ 36.974,32 de face"
+       const titulosResumo = document.getElementById('titulosResumo');
+       function syncTitulosResumo() {
+           const valores = [...titulosBody.querySelectorAll('.valor-original')].map(i => parseValorBR(i.value)).filter(v => v > 0);
+           const total = valores.reduce((t, v) => t + v, 0);
+           const nome = isLoan() ? ['parcela', 'parcelas'] : ['título', 'títulos'];
+           titulosResumo.textContent = valores.length
+               ? `${valores.length} ${valores.length === 1 ? nome[0] : nome[1]} · ${formatCurrencyJS(total)}${isLoan() ? '' : ' de face'}`
+               : '';
+       }
+       new MutationObserver(syncTitulosResumo).observe(titulosBody, { childList: true, subtree: true, attributes: true, attributeFilter: ['value'] });
+       titulosBody.addEventListener('input', syncTitulosResumo);
+       [tipoAntecipacao, tipoEmprestimo].forEach(r => r.addEventListener('change', syncTitulosResumo));
+       syncTitulosResumo();
+
+       // Celular: barra fixa com o valor a entregar e atalho para conferir e registrar
+       const totalEl = document.getElementById('resTotalLiquido');
+       const lucroEl = document.getElementById('resTotalLucro');
+       const barra = document.createElement('div');
+       barra.className = 'sim-barra';
+       barra.innerHTML = '<div><div class="t">Entregar ao cliente</div><div class="v"></div><div class="g"></div></div>'
+           + '<a class="btn btn-success" href="#summaryPanel">Conferir e registrar</a>';
+       document.body.appendChild(barra);
+       function syncBarra() {
+           const v = (totalEl.textContent || '').trim();
+           const pronto = v && v !== '--';
+           barra.classList.toggle('is-on', !!pronto);
+           if (!pronto) return;
+           barra.querySelector('.v').textContent = v;
+           barra.querySelector('.g').textContent = 'você ganha ' + (lucroEl.textContent || '').trim();
+       }
+       new MutationObserver(syncBarra).observe(totalEl, { childList: true, characterData: true, subtree: true });
+       syncBarra();
+   })();
    </script>
 
 <script>

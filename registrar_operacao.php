@@ -159,7 +159,8 @@ try {
         }
 
         // Capturar tipo de recebível
-        $tipoRecebivel = isset($titulo['tipo']) ? trim($titulo['tipo']) : 'fatura';
+        // A tela envia 'tipoRecebivel'; 'tipo' fica por compatibilidade.
+        $tipoRecebivel = trim((string) ($titulo['tipoRecebivel'] ?? $titulo['tipo'] ?? 'fatura'));
         if (!in_array($tipoRecebivel, ['duplicata', 'cheque', 'nota_promissoria', 'boleto', 'fatura', 'nota_fiscal', 'parcela_emprestimo', 'outros'])) {
             $tipoRecebivel = 'fatura'; // Default
         }
