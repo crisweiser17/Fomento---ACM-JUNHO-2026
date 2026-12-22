@@ -224,7 +224,7 @@ class SantanderPix
             'expires_at' => time() + (int) ($j['expires_in'] ?? 900),
         ]));
         if ($ok !== false) {
-            @chmod($cache, 0600);
+            @chmod($cache, 0660); // cron e site rodam com usuários diferentes do mesmo grupo
         }
         return $j['access_token'];
     }

@@ -29,7 +29,7 @@ function whatsapp_linha_gravar(array $linha): bool
     if (@file_put_contents($tmp, json_encode($dados, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX) === false) {
         return false;
     }
-    @chmod($tmp, 0600);
+    @chmod($tmp, 0660); // 0660: o cron roda com outro usuário do mesmo grupo e precisa ler
     return @rename($tmp, WHATSAPP_LINHA_ARQUIVO);
 }
 

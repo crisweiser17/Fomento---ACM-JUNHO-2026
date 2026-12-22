@@ -1,4 +1,5 @@
 <?php
+require_once 'auth_check.php'; // migração só para quem está logado (CLI passa direto)
 require_once 'db_connection.php';
 
 $messages = [];
