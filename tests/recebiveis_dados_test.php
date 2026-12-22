@@ -103,3 +103,19 @@ confere('data de hoje aceita', '2026-12-22', recebiveis_data_recebimento('2026-1
 confere('data no futuro recusada', null, recebiveis_data_recebimento('2026-12-23', '2026-12-22'));
 confere('data inválida recusada', null, recebiveis_data_recebimento('2026-02-30', '2026-12-22'));
 confere('formato errado recusado', null, recebiveis_data_recebimento('10/12/2026', '2026-12-22'));
+
+// Reprogramar parcela em aberto (novo vencimento e/ou valor, sem dar baixa).
+confere('reprogramar: valor e data válidos', [1100.0, '2027-02-10', ''], recebiveis_reprogramacao('1100.00', '2027-02-10', '2026-11-01'));
+confere('reprogramar: data passada depois da operação aceita', [500.0, '2026-12-01', ''], recebiveis_reprogramacao('500', '2026-12-01', '2026-11-01'));
+confere('reprogramar: valor zero recusado', true, recebiveis_reprogramacao('0', '2027-02-10', '2026-11-01')[2] !== '');
+confere('reprogramar: valor não numérico recusado', true, recebiveis_reprogramacao('abc', '2027-02-10', '2026-11-01')[2] !== '');
+confere('reprogramar: data inválida recusada', true, recebiveis_reprogramacao('100', '2027-02-30', '2026-11-01')[2] !== '');
+confere('reprogramar: antes da operação recusada', true, recebiveis_reprogramacao('100', '2026-10-31', '2026-11-01')[2] !== '');
+confere('reprogramar: só aberta ou com problema', [true, true, false, false, false, false],
+    array_map('recebiveis_reprogramavel', ['Em Aberto', 'Problema', 'Recebido', 'Perdido', 'Compensado', 'Parcialmente Compensado']));
+confere('reprogramar: anotação conta o antes e o depois',
+    'Parcela reprogramada: vencimento 10/01/2027 → 10/02/2027, valor R$ 1.000,00 → R$ 1.100,00.',
+    recebiveis_texto_reprogramacao('2027-01-10', 1000.0, '2027-02-10', 1100.0));
+confere('reprogramar: anotação só da data quando o valor não muda',
+    'Parcela reprogramada: vencimento 10/01/2027 → 10/02/2027.',
+    recebiveis_texto_reprogramacao('2027-01-10', 1000.0, '2027-02-10', 1000.0));

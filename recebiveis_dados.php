@@ -310,3 +310,48 @@ function recebiveis_data_recebimento(string $data, string $hoje): ?string
     $valida = recebiveis_data_valida($data);
     return $valida !== '' && $valida <= $hoje ? $valida : null;
 }
+
+/** Só parcela em aberto ou com problema é reprogramada (compensada parcial depende da face; resto já saiu). */
+function recebiveis_reprogramavel(string $status): bool
+{
+    return in_array($status, ['Em Aberto', 'Problema'], true);
+}
+
+/** Novo valor e vencimento da parcela: valor > 0, data válida e não antes da operação. [valor, data, erro]. */
+function recebiveis_reprogramacao(string $valor, string $data, string $dataOperacao): array
+{
+    $v = filter_var(trim($valor), FILTER_VALIDATE_FLOAT);
+    if ($v === false || $v <= 0) {
+        return [null, null, 'Informe um valor maior que zero.'];
+    }
+    $d = recebiveis_data_valida(trim($data));
+    if ($d === '') {
+        return [null, null, 'Data de vencimento inválida.'];
+    }
+    if ($d < substr($dataOperacao, 0, 10)) {
+        return [null, null, 'O vencimento não pode ser antes da data da operação (' . date('d/m/Y', strtotime($dataOperacao)) . ').'];
+    }
+    return [round($v, 2), $d, ''];
+}
+
+/** Anotação que guarda o vencimento e o valor de antes (o UPDATE sobrescreve). */
+function recebiveis_texto_reprogramacao(string $vencAntes, float $valorAntes, string $vencDepois, float $valorDepois): string
+{
+    $br = static fn(float $x) => 'R$ ' . number_format($x, 2, ',', '.');
+    $partes = [];
+    if ($vencAntes !== $vencDepois) {
+        $partes[] = 'vencimento ' . date('d/m/Y', strtotime($vencAntes)) . ' → ' . date('d/m/Y', strtotime($vencDepois));
+    }
+    if (abs($valorAntes - $valorDepois) >= 0.005) {
+        $partes[] = 'valor ' . $br($valorAntes) . ' → ' . $br($valorDepois);
+    }
+    return 'Parcela reprogramada: ' . implode(', ', $partes) . '.';
+}
+
+/** Link que abre o modal_reprogramar.php (vencimento/valor) em volta de $conteudo (HTML já escapado). */
+function recebiveis_link_reprogramar(int $id, string $vencimento, float $valor, float $corrigido, string $descricao, string $conteudo): string
+{
+    return '<a href="#" class="link-reprogramar" title="Mudar vencimento ou valor (sem dar baixa)" data-reprogramar="' . $id
+        . '" data-vencimento="' . htmlspecialchars(substr($vencimento, 0, 10)) . '" data-valor="' . $valor . '" data-corrigido="' . $corrigido
+        . '" data-descricao="' . htmlspecialchars($descricao) . '">' . $conteudo . '</a>';
+}

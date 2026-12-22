@@ -468,6 +468,11 @@ require_once 'head.php';
                     <?php foreach ($recebiveis as $r):
                         [$valorCel, $valorReceber] = valorHtml($r, $hoje);
                         $aberto = recebiveis_aberto($r['status_real']);
+                        // Aberta: data e valor viram link para reprogramar (sem dar baixa)
+                        $reprog = recebiveis_reprogramavel($r['status_real'])
+                            ? fn(string $html) => recebiveis_link_reprogramar((int) $r['id'], $r['data_vencimento'], (float) $r['valor_original'], (float) $valorReceber,
+                                'Parcela #' . (int) $r['id'] . ' · ' . ($r['sacado_nome'] ?? '') . ($r['parcela'] ? ' · ' . $r['parcela'] : ''), $html)
+                            : fn(string $html) => $html;
                         $faixa = recebiveis_faixa($r['data_vencimento'], $hoje);
                         if ($comFaixas && $faixa !== $faixaAtual):
                             $faixaAtual = $faixa;
@@ -480,7 +485,7 @@ require_once 'head.php';
                         <?php endif; ?>
                         <tr id="recebivel-row-<?php echo (int) $r['id']; ?>">
                             <td class="c-ck"><?php if ($aberto): ?><input class="form-check-input rec-select" type="checkbox" data-id="<?php echo (int) $r['id']; ?>" aria-label="Selecionar parcela <?php echo (int) $r['id']; ?>"><?php endif; ?></td>
-                            <td class="c-venc"><div><?php echo dataBr($r['data_vencimento']); ?></div><?php echo prazoHtml($r, $hoje); ?></td>
+                            <td class="c-venc"><div><?php echo $reprog(dataBr($r['data_vencimento'])); ?></div><?php echo prazoHtml($r, $hoje); ?></td>
                             <td class="c-quem">
                                 <div class="rec-nome"><?php echo htmlspecialchars($r['sacado_nome'] ?? '—'); ?><?php echo etiquetaHtml($r); ?></div>
                                 <div class="rec-sub">
@@ -489,7 +494,7 @@ require_once 'head.php';
                                     · <?php echo ($r['tipo_operacao'] ?? '') === 'emprestimo' ? 'Empréstimo' : 'cedente ' . htmlspecialchars($r['cedente_nome'] ?? '—'); ?>
                                 </div>
                             </td>
-                            <td class="c-valor"><?php echo $valorCel; ?></td>
+                            <td class="c-valor"><?php echo $reprog($valorCel); ?></td>
                             <td class="c-acoes"><div class="acoes-wrap"><?php echo acoesHtml($r, $valorReceber, $hoje); ?></div></td>
                         </tr>
                     <?php endforeach; ?>
@@ -718,5 +723,6 @@ document.addEventListener('DOMContentLoaded', function () {
 });
     </script>
 <?php require 'modal_perda.php'; ?>
+<?php require 'modal_reprogramar.php'; ?>
 </body>
 </html>

@@ -914,12 +914,17 @@ require_once 'head.php';
                                     } elseif ($is_recebido && $valor_recebido_db !== null) {
                                         $valor_exibicao = $valor_recebido_db;
                                     }
+                                    // Aberta: vencimento e valor viram link para reprogramar (sem dar baixa)
+                                    $reprog = recebiveis_reprogramavel((string) $r['status'])
+                                        ? fn(string $html) => recebiveis_link_reprogramar((int) $r['id'], $r['data_vencimento'], $valor_original, (float) $valor_exibicao,
+                                            'Parcela ' . ($iParcela + 1) . '/' . $totalParcelas . ' · #' . (int) $r['id'], $html)
+                                        : fn(string $html) => $html;
                                 ?>
                                 <tr id="recebivel-row-<?php echo $r['id']; ?>" class="<?php echo $rowClass; ?>">
                                     <td class="text-center"><?php echo htmlspecialchars($r['id']); ?></td>
                                     <td class="text-center fw-semibold text-nowrap"><?php echo ($iParcela + 1) . '/' . $totalParcelas; ?></td>
                                     <td class="text-center">
-                                        <div class="text-nowrap"><?php echo formatHtmlDate($r['data_vencimento']); ?></div>
+                                        <div class="text-nowrap"><?php echo $reprog(formatHtmlDate($r['data_vencimento'])); ?></div>
                                         <?php
                                         $baixaTexto = recebiveis_baixa_texto($r);
                                         $baixaHtml = $baixaTexto !== '' ? '<div class="small text-muted">' . htmlspecialchars($baixaTexto) . '</div>' : '';
@@ -950,10 +955,10 @@ require_once 'head.php';
                                         <?php
                                         if ($is_vencido_aberto) {
                                             // Em atraso e não recebido: mostra original riscado + corrigido até hoje
-                                            echo '<div class="text-nowrap"><span class="text-decoration-line-through text-muted small">' . formatHtmlCurrency($valor_original) . '</span></div>';
-                                            echo '<div class="text-danger fw-bold text-nowrap" title="Atraso de ' . $calc_corr['dias_atraso'] . ' dias. Juros: ' . formatHtmlCurrency($calc_corr['valor_juros']) . ' / Multa: ' . formatHtmlCurrency($calc_corr['valor_multa']) . '">' . formatHtmlCurrency($calc_corr['valor_corrigido']) . ' <i class="bi bi-info-circle small"></i></div>';
+                                            echo '<div class="text-nowrap"><span class="text-decoration-line-through text-muted small">' . $reprog(formatHtmlCurrency($valor_original)) . '</span></div>';
+                                            echo '<div class="text-danger fw-bold text-nowrap" title="Atraso de ' . $calc_corr['dias_atraso'] . ' dias. Juros: ' . formatHtmlCurrency($calc_corr['valor_juros']) . ' / Multa: ' . formatHtmlCurrency($calc_corr['valor_multa']) . '">' . $reprog(formatHtmlCurrency($calc_corr['valor_corrigido'])) . ' <i class="bi bi-info-circle small"></i></div>';
                                         } else {
-                                            echo '<div class="text-nowrap">' . formatHtmlCurrency($valor_original) . '</div>';
+                                            echo '<div class="text-nowrap">' . $reprog(formatHtmlCurrency($valor_original)) . '</div>';
                                         }
                                         ?>
                                     </td>
@@ -3158,5 +3163,6 @@ require_once 'head.php';
     });
     </script>
 <?php require 'modal_perda.php'; ?>
+<?php require 'modal_reprogramar.php'; ?>
 </body>
 </html>
