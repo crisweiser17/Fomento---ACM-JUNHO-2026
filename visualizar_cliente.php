@@ -2,6 +2,7 @@
 <?php
 require_once 'db_connection.php'; // Conexão $pdo
 require_once 'whatsapp_helpers.php';
+require_once 'parentes.php';
 
 $pageTitle = "Visualizar Cliente";
 $cliente = null;
@@ -32,6 +33,8 @@ try {
     $stmt_socios->bindParam(':cliente_id', $clienteId, PDO::PARAM_INT);
     $stmt_socios->execute();
     $socios = $stmt_socios->fetchAll(PDO::FETCH_ASSOC);
+
+    $parentes = buscarParentes($pdo, $clienteId);
 
 } catch (PDOException $e) {
     die("Erro ao buscar dados do cliente: " . $e->getMessage());
@@ -164,7 +167,12 @@ if (!empty($cliente['data_cadastro'])) {
 $repNomeNorm = strtolower(trim(preg_replace('/\s+/', ' ', $cliente['representante_nome'] ?? '')));
 $repCpfNorm = preg_replace('/\D/', '', $cliente['representante_cpf'] ?? '');
 
-$pageTitle = ($cliente['empresa'] ?? 'Cliente') . ' · Visualizar Cliente';
+$isPF = ($cliente['tipo_pessoa'] ?? '') === 'FISICA';
+// PF guarda o nome em `nome` (empresa NULL).
+$nomeCliente = (string) (($cliente['empresa'] ?? '') ?: ($cliente['nome'] ?? ''));
+$docLabel = $isPF ? 'CPF' : 'CNPJ';
+$secao = 0;
+$pageTitle = ($nomeCliente ?: 'Cliente') . ' · Visualizar Cliente';
 require_once 'head.php';
 ?>
     <style>
@@ -324,12 +332,12 @@ require_once 'head.php';
         <div class="page-toolbar">
             <div>
                 <h1>
-                    <i class="bi bi-building text-success"></i>
-                    <?php echo htmlspecialchars($cliente['empresa'] ?? '—'); ?>
+                    <i class="bi <?php echo $isPF ? 'bi-person' : 'bi-building'; ?> text-success"></i>
+                    <?php echo htmlspecialchars($nomeCliente ?: '—'); ?>
                     <span class="id-pill"><i class="bi bi-hash"></i>ID <?php echo (int)$cliente['id']; ?></span>
                 </h1>
                 <div class="text-muted small mt-1">
-                    CNPJ <strong><?php echo formatDocumento($cliente['documento_principal'] ?? ''); ?></strong>
+                    <?php echo $docLabel; ?> <strong><?php echo formatDocumento($cliente['documento_principal'] ?? ''); ?></strong>
                     <?php if ($cadastroFmt): ?> · Cliente desde <?php echo $cadastroFmt; ?><?php endif; ?>
                     · <span class="status-badge"><i class="bi bi-check-circle-fill"></i> Ativo</span>
                 </div>
@@ -352,24 +360,26 @@ require_once 'head.php';
                 <!-- Dados Empresa -->
                 <div class="section-card">
                     <div class="section-head">
-                        <span class="step-num">1</span>
-                        <h2>Dados da Empresa</h2>
-                        <span class="head-meta">PJ · <?php echo formatPorte($cliente['porte'] ?? ''); ?></span>
+                        <span class="step-num"><?php echo ++$secao; ?></span>
+                        <h2><?php echo $isPF ? 'Dados do Cliente' : 'Dados da Empresa'; ?></h2>
+                        <span class="head-meta"><?php echo $isPF ? 'Pessoa física' : 'PJ · ' . formatPorte($cliente['porte'] ?? ''); ?></span>
                     </div>
                     <div class="section-body">
                         <div class="row g-3">
                             <div class="col-md-7">
-                                <div class="info-label">Razão Social</div>
-                                <div class="info-value"><?php echo valOuMuted($cliente['empresa'] ?? ''); ?></div>
+                                <div class="info-label"><?php echo $isPF ? 'Nome completo' : 'Razão Social'; ?></div>
+                                <div class="info-value"><?php echo valOuMuted($nomeCliente); ?></div>
                             </div>
                             <div class="col-md-5">
-                                <div class="info-label">CNPJ</div>
+                                <div class="info-label"><?php echo $docLabel; ?></div>
                                 <div class="info-value"><?php echo formatDocumento($cliente['documento_principal'] ?? ''); ?></div>
                             </div>
+                            <?php if (!$isPF): ?>
                             <div class="col-md-4">
                                 <div class="info-label">Porte</div>
                                 <div class="info-value"><?php echo formatPorte($cliente['porte'] ?? ''); ?></div>
                             </div>
+                            <?php endif; ?>
                             <div class="col-md-8">
                                 <div class="info-label">E-mail</div>
                                 <div class="info-value">
@@ -406,9 +416,10 @@ require_once 'head.php';
                 </div>
 
                 <!-- Sócios -->
+                <?php if (!$isPF): ?>
                 <div class="section-card s-people">
                     <div class="section-head">
-                        <span class="step-num">2</span>
+                        <span class="step-num"><?php echo ++$secao; ?></span>
                         <h2>Sócios da Empresa</h2>
                         <span class="head-meta"><strong><?php echo count($socios); ?></strong> <?php echo count($socios) === 1 ? 'sócio cadastrado' : 'sócios cadastrados'; ?></span>
                     </div>
@@ -445,16 +456,67 @@ require_once 'head.php';
                     </div>
                 </div>
 
+                <?php endif; ?>
+
+                <!-- Parentes corresponsáveis -->
+                <div class="section-card s-people">
+                    <div class="section-head">
+                        <span class="step-num"><?php echo ++$secao; ?></span>
+                        <h2>Parentes corresponsáveis</h2>
+                        <span class="head-meta"><strong><?php echo count($parentes); ?></strong> de <?php echo PARENTES_MAX; ?></span>
+                    </div>
+                    <div class="section-body">
+                        <?php if (!empty($parentes)): ?>
+                            <div class="row g-2">
+                                <?php foreach ($parentes as $parente):
+                                    $linkWpp = link_whatsapp($parente['telefone']);
+                                    $linkRede = link_instagram($parente['rede_social']);
+                                ?>
+                                    <div class="col-md-6">
+                                        <div class="socio-view-card">
+                                            <div class="avatar"><?php echo iniciais($parente['nome']); ?></div>
+                                            <div class="flex-grow-1 min-w-0">
+                                                <div class="name">
+                                                    <?php echo htmlspecialchars($parente['nome']); ?>
+                                                    <?php if (!empty($parente['relacao'])): ?>
+                                                        <span class="role-chip"><?php echo htmlspecialchars($parente['relacao']); ?></span>
+                                                    <?php endif; ?>
+                                                </div>
+                                                <div class="doc d-flex flex-wrap gap-2 mt-1">
+                                                    <?php if ($linkWpp !== ''): ?>
+                                                        <a href="<?php echo htmlspecialchars($linkWpp); ?>" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp text-success"></i> <?php echo formatTelefone($parente['telefone']); ?></a>
+                                                    <?php elseif (!empty($parente['telefone'])): ?>
+                                                        <span><?php echo formatTelefone($parente['telefone']); ?></span>
+                                                    <?php endif; ?>
+                                                    <?php if ($linkRede !== ''): ?>
+                                                        <a href="<?php echo htmlspecialchars($linkRede); ?>" target="_blank" rel="noopener noreferrer" class="text-break"><i class="bi bi-instagram"></i> <?php echo htmlspecialchars($parente['rede_social']); ?></a>
+                                                    <?php endif; ?>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php else: ?>
+                            <div class="empty-block">
+                                <i class="bi bi-people"></i>
+                                <div class="mt-2">Nenhum parente indicado. <a href="form_cliente.php?id=<?php echo (int) $cliente['id']; ?>#parentes_card">Adicionar</a></div>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+
                 <!-- Representante -->
                 <?php if (!empty($cliente['representante_nome']) || !empty($cliente['representante_cpf'])): ?>
                 <div class="section-card s-rep">
                     <div class="section-head">
-                        <span class="step-num">3</span>
-                        <h2>Representante Legal</h2>
+                        <span class="step-num"><?php echo ++$secao; ?></span>
+                        <h2><?php echo $isPF ? 'Dados pessoais' : 'Representante Legal'; ?></h2>
                         <span class="head-meta">Assina os contratos</span>
                     </div>
                     <div class="section-body">
                         <div class="row g-3">
+                            <?php if (!$isPF): // na PF nome e CPF já estão em "Dados do Cliente" ?>
                             <div class="col-md-8">
                                 <div class="info-label">Nome</div>
                                 <div class="info-value"><?php echo valOuMuted($cliente['representante_nome'] ?? ''); ?></div>
@@ -463,6 +525,7 @@ require_once 'head.php';
                                 <div class="info-label">CPF</div>
                                 <div class="info-value"><?php echo formatDocumento($cliente['representante_cpf'] ?? ''); ?></div>
                             </div>
+                            <?php endif; ?>
                             <div class="col-md-3">
                                 <div class="info-label">RG</div>
                                 <div class="info-value"><?php echo valOuMuted($cliente['representante_rg'] ?? ''); ?></div>
@@ -491,8 +554,8 @@ require_once 'head.php';
                 <!-- Endereço -->
                 <div class="section-card s-addr">
                     <div class="section-head">
-                        <span class="step-num">4</span>
-                        <h2>Endereço da Empresa</h2>
+                        <span class="step-num"><?php echo ++$secao; ?></span>
+                        <h2><?php echo $isPF ? 'Endereço' : 'Endereço da Empresa'; ?></h2>
                         <span class="head-meta">
                             <?php
                             $cidUf = trim(($cliente['cidade'] ?? '') . ' / ' . ($cliente['estado'] ?? ''), ' /');
@@ -543,7 +606,7 @@ require_once 'head.php';
                 <!-- Bancário -->
                 <div class="section-card s-bank">
                     <div class="section-head">
-                        <span class="step-num">5</span>
+                        <span class="step-num"><?php echo ++$secao; ?></span>
                         <h2>Dados Bancários</h2>
                         <span class="head-meta">
                             <?php
@@ -556,10 +619,10 @@ require_once 'head.php';
                         <div class="row g-3">
                             <div class="col-md-7">
                                 <div class="info-label">Titular</div>
-                                <div class="info-value"><?php echo valOuMuted($cliente['conta_titular'] ?? $cliente['empresa'] ?? ''); ?></div>
+                                <div class="info-value"><?php echo valOuMuted($cliente['conta_titular'] ?: $nomeCliente); ?></div>
                             </div>
                             <div class="col-md-5">
-                                <div class="info-label">CNPJ Titular</div>
+                                <div class="info-label"><?php echo $docLabel; ?> do titular</div>
                                 <div class="info-value"><?php echo formatDocumento($cliente['conta_documento'] ?? $cliente['documento_principal'] ?? ''); ?></div>
                             </div>
                             <div class="col-md-4">

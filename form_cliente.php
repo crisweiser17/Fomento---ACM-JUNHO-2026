@@ -1,6 +1,7 @@
 <?php require_once 'auth_check.php'; ?>
 <?php
 require_once 'db_connection.php'; // Conexão $pdo
+require_once 'parentes.php';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
@@ -13,7 +14,7 @@ $cliente = [ // Valores padrão para um novo cliente
     'email' => '',
     'telefone' => '',
     'whatsapp' => '',
-    'tipo_pessoa' => 'JURIDICA', // Apenas PJ
+    'tipo_pessoa' => 'JURIDICA',
     'porte' => '',
     'documento_principal' => '',
     'empresa' => '',
@@ -34,6 +35,7 @@ $cliente = [ // Valores padrão para um novo cliente
     'conta_documento' => ''
 ];
 $socios = []; // Array de sócios
+$parentes = []; // Parentes corresponsáveis (até 3)
 $editMode = false; // Flag para saber se estamos editando
 $alertStatus = $_GET['status'] ?? '';
 $alertMessage = trim($_GET['msg'] ?? '');
@@ -66,6 +68,8 @@ if (isset($_GET['id']) && is_numeric($_GET['id'])) {
         $stmt_socios->execute();
         $socios = $stmt_socios->fetchAll(PDO::FETCH_ASSOC);
 
+        $parentes = buscarParentes($pdo, $clienteId);
+
     } catch (PDOException $e) {
         die("Erro ao buscar dados do cliente para edição: " . $e->getMessage());
     }
@@ -86,11 +90,18 @@ if ($alertStatus === 'error' && $flashAplicaNoContextoAtual) {
     if (is_array($flashSocios)) {
         $socios = $flashSocios;
     }
+
+    if (is_array($flashClienteForm['parentes'] ?? null)) {
+        $parentes = $flashClienteForm['parentes'];
+    }
 }
 
 unset($_SESSION['cliente_form_flash']);
 
-$contaTitularReadonlyValue = $cliente['empresa'] ?? '';
+$isPF = ($cliente['tipo_pessoa'] ?? '') === 'FISICA';
+// PF guarda o nome em `nome` (empresa fica NULL); o campo do formulário é o mesmo.
+$nomeCliente = (string) (($cliente['empresa'] ?? '') ?: ($cliente['nome'] ?? ''));
+$contaTitularReadonlyValue = $nomeCliente;
 $contaDocumentoReadonlyValue = $cliente['documento_principal'] ?? '';
 
 ?>
@@ -295,6 +306,13 @@ require_once 'head.php';
             margin-bottom: 18px;
         }
 
+        /* PF x PJ: o formulário recebe .is-pf e esconde o que é só de empresa */
+        #form-cliente.is-pf .so-pj { display: none !important; }
+        #form-cliente:not(.is-pf) .so-pf { display: none !important; }
+        .tipo-pessoa-switch { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+        .tipo-pessoa-switch .btn { flex: 1 1 180px; text-align: left; padding: 10px 14px; }
+        .tipo-pessoa-switch .btn small { display: block; font-weight: 400; opacity: .8; }
+
         .loading-cep { display: none; }
         .loading-cep.show { display: block; }
     </style>
@@ -308,11 +326,10 @@ require_once 'head.php';
             </div>
         <?php endif; ?>
 
-        <form action="salvar_cliente.php" method="post" id="form-cliente">
+        <form action="salvar_cliente.php" method="post" id="form-cliente" class="<?php echo $isPF ? 'is-pf' : ''; ?>">
             <?php if ($editMode): ?>
                 <input type="hidden" name="id" value="<?php echo htmlspecialchars($cliente['id']); ?>">
             <?php endif; ?>
-            <input type="hidden" id="tipo_pessoa" name="tipo_pessoa" value="JURIDICA">
 
             <!-- Toolbar -->
             <div class="page-toolbar">
@@ -321,8 +338,8 @@ require_once 'head.php';
                         <?php if ($editMode): ?>
                             <i class="bi bi-pencil-square text-warning"></i>
                             Editar Cliente
-                            <?php if (!empty($cliente['empresa'])): ?>
-                                <span class="subtitle">— <?php echo htmlspecialchars($cliente['empresa']); ?></span>
+                            <?php if ($nomeCliente !== ''): ?>
+                                <span class="subtitle">— <?php echo htmlspecialchars($nomeCliente); ?></span>
                             <?php endif; ?>
                             <span class="id-pill"><i class="bi bi-hash"></i>ID <?php echo (int) $cliente['id']; ?></span>
                         <?php else: ?>
@@ -358,30 +375,36 @@ require_once 'head.php';
                     <div class="section-card" data-section="empresa">
                         <div class="section-head">
                             <span class="step-num">1</span>
-                            <h2>Dados da Empresa</h2>
+                            <h2>Dados do Cliente</h2>
                             <span class="section-status empty" data-status-for="empresa">—</span>
                         </div>
                         <div class="section-body">
+                            <div class="tipo-pessoa-switch" role="radiogroup" aria-label="Tipo de cliente">
+                                <input type="radio" class="btn-check" name="tipo_pessoa" id="tipo_pj" value="JURIDICA" <?php echo $isPF ? '' : 'checked'; ?>>
+                                <label class="btn btn-outline-primary" for="tipo_pj"><i class="bi bi-building"></i> Empresa <small>Pessoa jurídica · CNPJ</small></label>
+                                <input type="radio" class="btn-check" name="tipo_pessoa" id="tipo_pf" value="FISICA" <?php echo $isPF ? 'checked' : ''; ?>>
+                                <label class="btn btn-outline-primary" for="tipo_pf"><i class="bi bi-person"></i> Pessoa física <small>CPF</small></label>
+                            </div>
                             <div class="row g-3">
                                 <div class="col-md-7">
-                                    <label class="form-label-strong" for="empresa">Razão Social <span class="req">*</span></label>
+                                    <label class="form-label-strong" for="empresa"><span class="so-pj">Razão social</span><span class="so-pf">Nome completo</span> <span class="req">*</span></label>
                                     <input type="text" class="form-control" id="empresa" name="empresa"
-                                           value="<?php echo htmlspecialchars($cliente['empresa'] ?? ''); ?>"
-                                           placeholder="Ex.: ACME Indústria Ltda." required>
+                                           value="<?php echo htmlspecialchars($nomeCliente); ?>"
+                                           placeholder="<?php echo $isPF ? 'Ex.: Maria da Silva' : 'Ex.: ACME Indústria Ltda.'; ?>" required>
                                 </div>
                                 <div class="col-md-5">
-                                    <label class="form-label-strong" for="documento_principal">CNPJ</label>
+                                    <label class="form-label-strong" for="documento_principal"><span class="so-pj">CNPJ</span><span class="so-pf">CPF</span></label>
                                     <input type="text" class="form-control" id="documento_principal" name="documento_principal"
                                            value="<?php echo htmlspecialchars($cliente['documento_principal'] ?? ''); ?>"
-                                           placeholder="00.000.000/0000-00">
+                                           placeholder="<?php echo $isPF ? '000.000.000-00' : '00.000.000/0000-00'; ?>">
                                     <div class="invalid-feedback" id="documento_principal-feedback"></div>
                                     <div class="doc-warning small text-warning mt-1" id="documento_principal-warning" hidden>
                                         <i class="bi bi-exclamation-triangle-fill"></i>
-                                        Sem CNPJ válido o valor jurídico do contrato pode ser afetado.
+                                        Sem documento válido o valor jurídico do contrato pode ser afetado.
                                     </div>
                                     <div class="field-hint">Opcional. Em branco ou só zeros: o contrato pode ter o valor jurídico afetado.</div>
                                 </div>
-                                <div class="col-md-4">
+                                <div class="col-md-4 so-pj">
                                     <label class="form-label-strong" for="porte">Porte</label>
                                     <select class="form-select" id="porte" name="porte">
                                         <option value="">Selecione…</option>
@@ -420,7 +443,7 @@ require_once 'head.php';
                     </div>
 
                     <!-- 2. Sócios -->
-                    <div class="section-card s-people" id="socios_card" data-section="socios">
+                    <div class="section-card s-people so-pj" id="socios_card" data-section="socios">
                         <div class="section-head">
                             <span class="step-num">2</span>
                             <h2>Sócios da Empresa</h2>
@@ -475,28 +498,53 @@ require_once 'head.php';
                         </div>
                     </div>
 
+                    <!-- Parentes corresponsáveis -->
+                    <div class="section-card s-people" id="parentes_card" data-section="parentes">
+                        <div class="section-head">
+                            <span class="step-num">2</span>
+                            <h2>Parentes corresponsáveis</h2>
+                            <span class="section-status empty" data-status-for="parentes">—</span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-adicionar-parente">
+                                <i class="bi bi-plus-circle"></i> Adicionar parente
+                            </button>
+                        </div>
+                        <div class="section-body">
+                            <p class="field-hint mt-0 mb-3">Até <?php echo PARENTES_MAX; ?> parentes que respondem junto com o cliente. Ajudam na cobrança quando o cliente some.</p>
+                            <div id="parentes-container" class="row g-2">
+                                <?php foreach (array_values($parentes) as $i => $parente): ?>
+                                    <?php echo renderParenteCard($i, $parente); ?>
+                                <?php endforeach; ?>
+                            </div>
+                            <div id="no-parentes-message" class="empty-block" <?php echo !empty($parentes) ? 'style="display: none;"' : ''; ?>>
+                                <i class="bi bi-people"></i>
+                                <div class="mt-2">Nenhum parente indicado.</div>
+                            </div>
+                            <template id="tpl-parente"><?php echo renderParenteCard('__i__'); ?></template>
+                        </div>
+                    </div>
+
                     <!-- 3. Representante -->
                     <div class="section-card s-rep" id="representante_card" data-section="representante">
                         <div class="section-head">
                             <span class="step-num">3</span>
-                            <h2>Representante Legal</h2>
+                            <h2><span class="so-pj">Representante Legal</span><span class="so-pf">Dados pessoais</span></h2>
                             <span class="section-status empty" data-status-for="representante">—</span>
                         </div>
                         <div class="section-body">
                             <div class="row g-3">
-                                <div class="col-12" id="representante_socio_container">
+                                <div class="col-12 so-pj" id="representante_socio_container">
                                     <label class="form-label-strong" for="representante_socio_select">Selecionar sócio como representante</label>
                                     <select class="form-select" id="representante_socio_select">
                                         <option value="">Selecione um sócio…</option>
                                     </select>
                                     <div class="field-hint"><i class="bi bi-info-circle"></i> Os campos abaixo são preenchidos automaticamente.</div>
                                 </div>
-                                <div class="col-md-8 field-locked">
+                                <div class="col-md-8 field-locked so-pj">
                                     <label class="form-label-strong" for="representante_nome">Nome</label>
                                     <input type="text" class="form-control" id="representante_nome" name="representante_nome"
                                            value="<?php echo htmlspecialchars($cliente['representante_nome'] ?? ''); ?>" readonly>
                                 </div>
-                                <div class="col-md-4 field-locked">
+                                <div class="col-md-4 field-locked so-pj">
                                     <label class="form-label-strong" for="representante_cpf">CPF</label>
                                     <input type="text" class="form-control cpf-mask" id="representante_cpf" name="representante_cpf"
                                            value="<?php echo htmlspecialchars($cliente['representante_cpf'] ?? ''); ?>" readonly>
@@ -544,7 +592,7 @@ require_once 'head.php';
                     <div class="section-card s-addr" data-section="endereco">
                         <div class="section-head">
                             <span class="step-num">4</span>
-                            <h2>Endereço da Empresa</h2>
+                            <h2>Endereço</h2>
                             <span class="section-status empty" data-status-for="endereco">—</span>
                         </div>
                         <div class="section-body">
@@ -615,7 +663,7 @@ require_once 'head.php';
                                            value="<?php echo htmlspecialchars($contaTitularReadonlyValue); ?>" readonly>
                                 </div>
                                 <div class="col-md-5 field-locked">
-                                    <label class="form-label-strong" for="conta_documento">CNPJ Titular <span class="text-muted small">(auto)</span></label>
+                                    <label class="form-label-strong" for="conta_documento"><span class="so-pj">CNPJ</span><span class="so-pf">CPF</span> do titular <span class="text-muted small">(auto)</span></label>
                                     <input type="text" class="form-control" id="conta_documento" name="conta_documento"
                                            value="<?php echo htmlspecialchars($contaDocumentoReadonlyValue); ?>" readonly>
                                 </div>
@@ -683,17 +731,22 @@ require_once 'head.php';
                         <ul class="panel-section-list">
                             <li data-jump="empresa">
                                 <span class="ico empty" data-ico-for="empresa"><i class="bi bi-circle"></i></span>
-                                <span class="label">Dados da Empresa</span>
+                                <span class="label">Dados do cliente</span>
                                 <span class="meta" data-meta-for="empresa">obrigatório</span>
                             </li>
-                            <li data-jump="socios">
+                            <li data-jump="socios" class="so-pj">
                                 <span class="ico empty" data-ico-for="socios"><i class="bi bi-circle"></i></span>
                                 <span class="label">Sócios</span>
                                 <span class="meta" data-meta-for="socios">recomendado</span>
                             </li>
+                            <li data-jump="parentes">
+                                <span class="ico empty" data-ico-for="parentes"><i class="bi bi-circle"></i></span>
+                                <span class="label">Parentes</span>
+                                <span class="meta" data-meta-for="parentes">recomendado</span>
+                            </li>
                             <li data-jump="representante">
                                 <span class="ico empty" data-ico-for="representante"><i class="bi bi-circle"></i></span>
-                                <span class="label">Representante</span>
+                                <span class="label"><span class="so-pj">Representante</span><span class="so-pf">Dados pessoais</span></span>
                                 <span class="meta" data-meta-for="representante">após sócios</span>
                             </li>
                             <li data-jump="endereco">
@@ -724,7 +777,7 @@ require_once 'head.php';
                             <strong class="small text-uppercase" style="color:var(--app-warn);"><i class="bi bi-lightbulb-fill"></i> Dica</strong>
                         </div>
                         <div class="p-3 small" style="color:var(--app-warn);">
-                            Você só precisa preencher <strong>Razão Social</strong> e <strong>CNPJ</strong> para salvar.
+                            Para salvar basta o <strong>nome</strong> (razão social na empresa).
                             Os demais dados podem ser completados depois.
                         </div>
                     </div>
@@ -799,8 +852,39 @@ require_once 'head.php';
         $(document).ready(function(){
             let socioIndex = <?php echo count($socios); ?>;
 
+            // ===== PF x PJ =====
+            const MASCARA_DOC = { pf: "999.999.999-99", pj: "99.999.999/9999-99" };
+            function isPF() { return $('#tipo_pf').is(':checked'); }
+            function aplicarMascarasDocumento() {
+                const mascara = isPF() ? MASCARA_DOC.pf : MASCARA_DOC.pj;
+                // Máscara fixa por tipo (trocar só quando muda o tipo; ver commit 6ce6c8e).
+                $('#documento_principal').inputmask('remove').inputmask(mascara, { clearIncomplete: true, placeholder: "_" });
+                $('#conta_documento').inputmask('remove').inputmask(mascara, { clearIncomplete: false, placeholder: "_" });
+                $('#documento_principal').attr('placeholder', isPF() ? '000.000.000-00' : '00.000.000/0000-00');
+                $('#empresa').attr('placeholder', isPF() ? 'Ex.: Maria da Silva' : 'Ex.: ACME Indústria Ltda.');
+            }
+            function documentoValido(digitos) {
+                return isPF() ? (digitos.length === 11 && isValidCPF(digitos))
+                              : (digitos.length === 14 && isValidCNPJ(digitos));
+            }
+            function renumerarSecoes() {
+                $('.section-card .step-num').filter(':visible').each(function(idx) { $(this).text(idx + 1); });
+            }
+            $('input[name="tipo_pessoa"]').on('change', function() {
+                $('#form-cliente').toggleClass('is-pf', isPF());
+                // CPF e CNPJ não se convertem: troca de tipo limpa o documento.
+                $('#documento_principal').val('').removeClass('is-invalid');
+                $('#documento_principal-feedback').text('');
+                aplicarMascarasDocumento();
+                $('#socios-container :input').prop('disabled', isPF());
+                syncContaTitularFields();
+                updateRepresentativeDetailsVisibility();
+                renumerarSecoes();
+                atualizarProgresso();
+            });
+
             // Máscaras
-            $('#documento_principal').inputmask("99.999.999/9999-99", { clearIncomplete: true, placeholder: "_" });
+            aplicarMascarasDocumento();
             $('#telefone').inputmask({ mask: "(99) 9999[9]-9999", greedy: false, clearIncomplete: true, placeholder: "_" });
             $('#whatsapp').inputmask({ mask: "(99) 9999[9]-9999", greedy: false, clearIncomplete: true, placeholder: "_" });
             $('#cep').inputmask("99999-999", { clearIncomplete: true, placeholder: "_" });
@@ -808,6 +892,35 @@ require_once 'head.php';
             $('.socio-cpf').each(function() {
                 $(this).inputmask("999.999.999-99", { clearIncomplete: true, placeholder: "_" });
             });
+
+            // ===== Parentes (até 3) =====
+            const PARENTES_MAX = <?php echo PARENTES_MAX; ?>;
+            let parenteIndex = <?php echo count($parentes); ?>;
+            function mascararTelefoneParente($el) {
+                $el.inputmask({ mask: "(99) 9999[9]-9999", greedy: false, clearIncomplete: true, placeholder: "_" });
+            }
+            function atualizarParentesUI() {
+                const qtd = $('.parente-item').length;
+                $('#no-parentes-message').toggle(qtd === 0);
+                $('#btn-adicionar-parente').prop('disabled', qtd >= PARENTES_MAX);
+                $('.parente-item').each(function(idx) { $(this).find('.badge-num').text('PARENTE ' + (idx + 1)); });
+            }
+            mascararTelefoneParente($('.parente-telefone'));
+            $('#btn-adicionar-parente').on('click', function() {
+                if ($('.parente-item').length >= PARENTES_MAX) return;
+                const html = $('#tpl-parente').html().replaceAll('__i__', parenteIndex++);
+                const $novo = $(html).appendTo('#parentes-container');
+                mascararTelefoneParente($novo.find('.parente-telefone'));
+                $novo.find('.parente-nome').trigger('focus');
+                atualizarParentesUI();
+                atualizarProgresso();
+            });
+            $(document).on('click', '.btn-remove-parente', function() {
+                $(this).closest('.parente-item').remove();
+                atualizarParentesUI();
+                atualizarProgresso();
+            });
+            atualizarParentesUI();
 
             // ===== Buscar CEP via ViaCEP =====
             $('#btn-buscar-cep').on('click', function(e) { e.preventDefault(); buscarCEP(true); });
@@ -888,7 +1001,7 @@ require_once 'head.php';
                 atualizarProgresso();
             });
 
-            $(document).on('click', '.btn-remove-socio', function() {
+            $(document).on('click', '.btn-remove-socio:not(.btn-remove-parente)', function() {
                 $(this).closest('.socio-item').remove();
                 if ($('.socio-item').length === 0) $('#no-socios-message').show();
                 renumerarSocios();
@@ -932,7 +1045,8 @@ require_once 'head.php';
                     normalizeRepresentativeName($('#representante_nome').val()) &&
                     normalizeRepresentativeDocument($('#representante_cpf').val())
                 );
-                $('#campos_adicionais_representante').toggle(hasRepresentative);
+                // PF: RG, estado civil etc. são da própria pessoa, sempre visíveis.
+                $('#campos_adicionais_representante').toggle(isPF() || hasRepresentative);
             }
             function updateDynamicSelects() {
                 let sociosOptions = '';
@@ -981,9 +1095,8 @@ require_once 'head.php';
             updateRepresentativeDetailsVisibility();
 
             // ===== Sync titular da conta =====
-            // Cadastro é só PJ: o titular é sempre a própria empresa, então o
-            // documento do titular é espelho do CNPJ principal (máscara fixa de CNPJ).
-            $('#conta_documento').inputmask("99.999.999/9999-99", { clearIncomplete: false, placeholder: "_" });
+            // O titular é sempre o próprio cliente: documento do titular é espelho
+            // do documento principal, com a mesma máscara (aplicarMascarasDocumento).
             function syncContaTitularFields() {
                 $('#conta_titular').val($('#empresa').val());
                 $('#conta_documento').val($('#documento_principal').val());
@@ -1016,10 +1129,9 @@ require_once 'head.php';
                 }
                 $('#documento_principal-warning').prop('hidden', true);
                 const documento = valor.replace(/\D/g, '');
-                let valid = documento.length === 14 && isValidCNPJ(documento);
-                if (!valid) {
+                if (!documentoValido(documento)) {
                     $(this).addClass('is-invalid');
-                    $('#documento_principal-feedback').text('CNPJ inválido');
+                    $('#documento_principal-feedback').text(isPF() ? 'CPF inválido' : 'CNPJ inválido');
                 } else {
                     $(this).removeClass('is-invalid');
                     $('#documento_principal-feedback').text('');
@@ -1050,16 +1162,16 @@ require_once 'head.php';
                 } else {
                     $('#documento_principal-warning').prop('hidden', true);
                     const documento = documentoVal.replace(/\D/g, '');
-                    if (documento.length !== 14 || !isValidCNPJ(documento)) {
+                    if (!documentoValido(documento)) {
                         $('#documento_principal').addClass('is-invalid');
-                        $('#documento_principal-feedback').text('CNPJ inválido');
+                        $('#documento_principal-feedback').text(isPF() ? 'CPF inválido' : 'CNPJ inválido');
                         isValid = false;
                     } else {
                         $('#documento_principal').removeClass('is-invalid');
                     }
                 }
 
-                $('.socio-cpf').each(function() {
+                $('.socio-cpf').filter(':visible').each(function() {
                     const $warning = $(this).siblings('.doc-warning');
                     if (docVazioOuZerado($(this).val())) {
                         $(this).removeClass('is-invalid');
@@ -1077,7 +1189,7 @@ require_once 'head.php';
                     }
                 });
 
-                const repCpfVal = $('#representante_cpf').val();
+                const repCpfVal = isPF() ? '' : $('#representante_cpf').val();
                 if (repCpfVal && !docVazioOuZerado(repCpfVal)) {
                     const repCpf = repCpfVal.replace(/\D/g, '');
                     if (repCpf.length !== 11 || !isValidCPF(repCpf)) {
@@ -1090,9 +1202,12 @@ require_once 'head.php';
                     $('#representante_cpf').removeClass('is-invalid');
                 }
 
-                // Documento do titular espelha o CNPJ principal, já validado acima.
+                // Documento do titular espelha o documento principal, já validado acima.
                 syncContaTitularFields();
                 $('#conta_documento').removeClass('is-invalid');
+
+                // Sócios ficam escondidos na PF: não podem travar o envio com `required`.
+                $('#socios-container :input').prop('disabled', isPF());
 
                 if (!isValid) e.preventDefault();
             });
@@ -1120,14 +1235,14 @@ require_once 'head.php';
             function val(id) { return ($('#' + id).val() || '').trim(); }
 
             function atualizarProgresso() {
-                let totalSec = 5;
+                // PF não tem sócios: 5 seções (dados, parentes, pessoais, endereço, banco); PJ tem 6.
+                let totalSec = isPF() ? 5 : 6;
                 let okSec = 0;
 
-                // Empresa: razão social, cnpj válido, telefone, email, porte
-                const empresaCampos = ['empresa', 'documento_principal'];
-                const empresaOpcionais = ['email', 'telefone', 'whatsapp', 'porte'];
-                const cnpjLimpo = val('documento_principal').replace(/\D/g, '');
-                const empresaOk = val('empresa') && cnpjLimpo.length === 14 && isValidCNPJ(cnpjLimpo);
+                // Dados: nome, documento válido e ao menos 2 contatos
+                const empresaOpcionais = isPF() ? ['email', 'telefone', 'whatsapp'] : ['email', 'telefone', 'whatsapp', 'porte'];
+                const docLimpo = val('documento_principal').replace(/\D/g, '');
+                const empresaOk = val('empresa') && documentoValido(docLimpo);
                 const empresaOpcPreench = empresaOpcionais.filter(c => val(c)).length;
                 if (empresaOk && empresaOpcPreench >= 2) {
                     setStatus('empresa', 'ok', 'Completo');
@@ -1147,8 +1262,17 @@ require_once 'head.php';
                     setStatus('socios', 'empty', 'recomendado');
                 }
 
-                // Representante
-                const temRep = val('representante_nome') && val('representante_cpf');
+                // Parentes
+                const numParentes = $('.parente-item').length;
+                if (numParentes > 0) {
+                    setStatus('parentes', 'ok', numParentes + (numParentes === 1 ? ' parente' : ' parentes'));
+                    okSec++;
+                } else {
+                    setStatus('parentes', 'empty', 'recomendado');
+                }
+
+                // Representante (na PF: dados pessoais da própria pessoa)
+                const temRep = isPF() || (val('representante_nome') && val('representante_cpf'));
                 if (temRep) {
                     const opcionais = ['representante_rg', 'representante_nacionalidade', 'representante_estado_civil', 'representante_profissao', 'representante_endereco'];
                     const preench = opcionais.filter(c => val(c)).length;
@@ -1205,6 +1329,7 @@ require_once 'head.php';
             });
 
             // Cálculo inicial
+            renumerarSecoes();
             atualizarProgresso();
         });
     </script>

@@ -24,6 +24,19 @@ if (!function_exists('whatsapp_telefone_envio')) {
         return '';
     }
 
+    /** (19) 99888-7777 / (19) 3333-4444 a partir dos dígitos; fora do padrão volta como veio. */
+    function telefone_formatado(?string $telefone): string
+    {
+        $digitos = preg_replace('/\D/', '', (string) $telefone);
+        if (strlen($digitos) === 11) {
+            return sprintf('(%s) %s-%s', substr($digitos, 0, 2), substr($digitos, 2, 5), substr($digitos, 7));
+        }
+        if (strlen($digitos) === 10) {
+            return sprintf('(%s) %s-%s', substr($digitos, 0, 2), substr($digitos, 2, 4), substr($digitos, 6));
+        }
+        return trim((string) $telefone);
+    }
+
     /** Link wa.me (abre conversa, com mensagem opcional já preenchida). '' se o número não serve. */
     function link_whatsapp(?string $telefone, string $mensagem = ''): string
     {

@@ -19,3 +19,9 @@ confere('instagram sem @', 'https://instagram.com/fulano', link_instagram('fulan
 confere('instagram url completa vira usuario', 'https://instagram.com/fulano', link_instagram('https://www.instagram.com/fulano/'));
 confere('outra rede (url) fica como veio', 'https://facebook.com/fulano', link_instagram('https://facebook.com/fulano'));
 confere('vazio nao gera link', '', link_instagram('  '));
+
+confere('formata celular', '(19) 99888-7777', telefone_formatado('19998887777'));
+confere('formata fixo', '(19) 3333-4444', telefone_formatado('1933334444'));
+confere('ja mascarado fica igual', '(19) 3333-4444', telefone_formatado('(19) 3333-4444'));
+confere('fora do padrao volta como veio', '+1 619 552', telefone_formatado('+1 619 552'));
+confere('vazio', '', telefone_formatado(null));

@@ -2,6 +2,7 @@
 require_once 'auth_check.php';
 require_once 'db_connection.php';
 require_once 'functions.php';
+require_once 'parentes.php';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
@@ -28,12 +29,13 @@ function buildClienteFormUrl($clienteId, $messageType, $message) {
 
 function salvarFlashFormularioCliente($clienteId, array $postData) {
     $clienteData = $postData;
-    unset($clienteData['id'], $clienteData['socios']);
+    unset($clienteData['id'], $clienteData['socios'], $clienteData['parentes']);
 
     $_SESSION['cliente_form_flash'] = [
         'cliente_id' => !empty($clienteId) ? (int) $clienteId : null,
         'cliente' => $clienteData,
-        'socios' => array_values($postData['socios'] ?? [])
+        'socios' => array_values($postData['socios'] ?? []),
+        'parentes' => array_values($postData['parentes'] ?? [])
     ];
 }
 
@@ -59,8 +61,10 @@ $email = trim($_POST['email'] ?? '');
 $telefone = trim($_POST['telefone'] ?? '');
 $whatsapp = trim($_POST['whatsapp'] ?? '');
 $endereco = trim($_POST['endereco'] ?? '');
-$tipoPessoa = 'JURIDICA';
-$porte = trim($_POST['porte'] ?? '');
+// PF: nome da pessoa vai em `nome` e `empresa` fica NULL (telas usam COALESCE(empresa, nome)).
+$tipoPessoa = ($_POST['tipo_pessoa'] ?? '') === 'FISICA' ? 'FISICA' : 'JURIDICA';
+$isPF = $tipoPessoa === 'FISICA';
+$porte = $isPF ? 'PF' : trim($_POST['porte'] ?? '');
 
 // Representante
 $representante_nome = trim($_POST['representante_nome'] ?? '');
@@ -96,19 +100,20 @@ $anotacoes = trim($_POST['anotacoes'] ?? '');
 // Documento principal (CPF ou CNPJ)
 $documentoPrincipal = preg_replace('/\D/', '', trim($_POST['documento_principal'] ?? ''));
 
-if ($tipoPessoa === 'JURIDICA') {
-    $conta_titular = $empresa;
-    $conta_documento = $documentoPrincipal;
-}
+// Titular da conta é sempre o próprio cliente.
+$conta_titular = $empresa;
+$conta_documento = $documentoPrincipal;
 
-// Se for FISICA, forçar dados do representante
-if ($tipoPessoa === 'FISICA') {
+// PF: a própria pessoa assina; PF não tem sócios.
+if ($isPF) {
     $representante_nome = $empresa;
     $representante_cpf = $documentoPrincipal;
 }
 
 // Sócios
-$socios = $_POST['socios'] ?? [];
+$socios = $isPF ? [] : ($_POST['socios'] ?? []);
+
+[$parentes, $erroParentes] = normalizarParentes((array) ($_POST['parentes'] ?? []));
 
 $message = '';
 $messageType = 'danger'; // Padrão para erro
@@ -116,8 +121,12 @@ $temAvisoDocumento = false; // Sinaliza documento(s) em branco/zerado(s)
 
 // Validação básica (Razão Social continua obrigatória; documento é opcional)
 if (empty($empresa)) {
-    $message = "Razão Social é um campo obrigatório.";
+    $message = ($isPF ? "Nome completo" : "Razão Social") . " é um campo obrigatório.";
     redirectClienteFormComFlash($clienteId, 'error', $message, $_POST);
+}
+
+if ($erroParentes !== null) {
+    redirectClienteFormComFlash($clienteId, 'error', $erroParentes, $_POST);
 }
 
 // Validação de email
@@ -126,10 +135,10 @@ if (!empty($email) && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     redirectClienteFormComFlash($clienteId, 'error', $message, $_POST);
 }
 
-// Validação do documento principal (CNPJ).
+// Validação do documento principal (CNPJ na PJ, CPF na PF).
 // Branco ou só zeros: aceita com aviso. Caso contrário, valida normalmente.
-$expectedLength = 14;
-$documentoTipo = 'CNPJ';
+$expectedLength = $isPF ? 11 : 14;
+$documentoTipo = $isPF ? 'CPF' : 'CNPJ';
 
 if (documentoVazioOuZerado($documentoPrincipal)) {
     $temAvisoDocumento = true;
@@ -139,8 +148,9 @@ if (documentoVazioOuZerado($documentoPrincipal)) {
         redirectClienteFormComFlash($clienteId, 'error', $message, $_POST);
     }
 
-    if ($tipoPessoa === 'JURIDICA' && !validaCNPJ($documentoPrincipal)) {
-        $message = "O CNPJ informado é inválido.";
+    $documentoValido = $isPF ? validaCPF($documentoPrincipal) : validaCNPJ($documentoPrincipal);
+    if (!$documentoValido) {
+        $message = "O {$documentoTipo} informado é inválido.";
         redirectClienteFormComFlash($clienteId, 'error', $message, $_POST);
     }
 }
@@ -156,8 +166,8 @@ if (!empty($representante_cpf)) {
     }
 }
 
-// Validação da Conta Documento (pode ser CPF ou CNPJ)
-if (!empty($conta_documento)) {
+// Validação da Conta Documento (espelho do documento principal, já validado acima)
+if (!empty($conta_documento) && !documentoVazioOuZerado($conta_documento)) {
     $contaDocLimpo = preg_replace('/\D/', '', $conta_documento);
     if (strlen($contaDocLimpo) === 11 && !validaCPF($contaDocLimpo)) {
         $message = "O CPF do titular da conta é inválido.";
@@ -196,6 +206,7 @@ try {
     if ($clienteId) { // Modo de Edição
         $stmt = $pdo->prepare("UPDATE clientes SET
                                 empresa = :empresa,
+                                nome = :nome,
                                 email = :email,
                                 telefone = :telefone,
                                 whatsapp = :whatsapp,
@@ -252,7 +263,8 @@ try {
     // segundo cliente sem documento (Duplicate entry). UNIQUE ignora NULLs.
     $documentoPrincipalValor = documentoVazioOuZerado($documentoPrincipal) ? null : $documentoPrincipal;
 
-    $stmt->bindParam(':empresa', $empresa);
+    $empresaValor = $isPF ? null : $empresa;
+    $stmt->bindParam(':empresa', $empresaValor);
     $stmt->bindParam(':email', $email);
     $stmt->bindParam(':telefone', $telefone);
     $stmt->bindParam(':whatsapp', $whatsapp);
@@ -289,9 +301,7 @@ try {
     // Bind anotações
     $stmt->bindParam(':anotacoes', $anotacoes);
     
-    if (!$clienteId) {
-        $stmt->bindParam(':nome', $empresa); // nome = empresa
-    }
+    $stmt->bindParam(':nome', $empresa); // nome = empresa (PJ) ou nome da pessoa (PF)
     $stmt->bindParam(':porte', $porte_val);
 
     if (!$stmt->execute()) {
@@ -347,6 +357,8 @@ try {
                 ]);
             }
         }
+
+        salvarParentes($pdo, (int) $clienteId, $parentes);
     }
 
     $pdo->commit();
