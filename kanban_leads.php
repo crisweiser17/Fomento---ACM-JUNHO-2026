@@ -1,6 +1,7 @@
 <?php require_once 'auth_check.php'; ?>
 <?php
 require_once 'db_connection.php';
+require_once 'lead_perfil.php';
 require_once 'whatsapp_helpers.php';
 
 $colunas = [
@@ -189,6 +190,7 @@ require_once 'head.php';
                                 <?php endif; ?>
                                 <div class="card-meta">
                                     <?php echo origemBadgeKb($lead['origem']); ?>
+                                    <?php echo lead_perfil_pills($lead['tipo_operacao'] ?? null, $lead['atendimento'] ?? null); ?>
                                     <div class="card-actions">
                                         <a href="form_lead.php?id=<?php echo (int)$lead['id']; ?>" title="Editar"><i class="bi bi-pencil"></i></a>
                                         <?php if ($key === 'aprovado' && empty($lead['cliente_id'])): ?>

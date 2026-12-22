@@ -230,6 +230,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
         $queries[] = "ALTER TABLE recebiveis ADD COLUMN $column $definition";
     }
 
+    // Perfil do lead: produto e forma de atendimento (opcionais).
+    $queries[] = "ALTER TABLE leads ADD COLUMN tipo_operacao ENUM('emprestimo','antecipacao') NULL DEFAULT NULL";
+    $queries[] = "ALTER TABLE leads ADD COLUMN atendimento ENUM('digital','visita') NULL DEFAULT NULL";
+
     // Schema unificado: cedentes/sacados foram fundidas em `clientes`.
     $tables_to_update = ['clientes'];
     $columns_to_add = [

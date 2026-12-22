@@ -1,6 +1,7 @@
 <?php
 require_once 'auth_check.php';
 require_once 'db_connection.php';
+require_once 'lead_perfil.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: listar_leads.php');
@@ -16,13 +17,15 @@ $estagio = $_POST['estagio'] ?? 'novo';
 $responsavelId = !empty($_POST['responsavel_id']) ? (int)$_POST['responsavel_id'] : null;
 $dataVisita = trim($_POST['data_visita_agendada'] ?? '');
 $observacoes = trim($_POST['observacoes'] ?? '');
+$tipoOperacao = isset(LEAD_TIPOS_OPERACAO[$_POST['tipo_operacao'] ?? '']) ? $_POST['tipo_operacao'] : null;
+$atendimento = isset(LEAD_ATENDIMENTOS[$_POST['atendimento'] ?? '']) ? $_POST['atendimento'] : null;
 
 $origensValidas = ['receptivo', 'ativo'];
 $estagiosValidos = ['novo', 'visita_agendada', 'visita_feita', 'aprovado', 'perdido', 'convertido'];
 
 if ($empresa === '' || $nomeContato === '') {
-    $redirect = $leadId ? "form_lead.php?id={$leadId}" : 'form_lead.php';
-    header("Location: {$redirect}&status=error&msg=" . urlencode('Empresa e nome do contato são obrigatórios.'));
+    $redirect = $leadId ? "form_lead.php?id={$leadId}&" : 'form_lead.php?';
+    header("Location: {$redirect}status=error&msg=" . urlencode('Empresa e nome do contato são obrigatórios.'));
     exit;
 }
 if (!in_array($origem, $origensValidas, true)) $origem = 'receptivo';
@@ -55,7 +58,9 @@ try {
                     estagio = :estagio,
                     responsavel_id = :responsavel_id,
                     data_visita_agendada = :data_visita,
-                    observacoes = :observacoes
+                    observacoes = :observacoes,
+                    tipo_operacao = :tipo_operacao,
+                    atendimento = :atendimento
                 WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([
@@ -67,6 +72,8 @@ try {
             ':responsavel_id' => $responsavelId,
             ':data_visita' => $dataVisitaSql,
             ':observacoes' => $observacoes,
+            ':tipo_operacao' => $tipoOperacao,
+            ':atendimento' => $atendimento,
             ':id' => $leadId,
         ]);
 
@@ -81,8 +88,8 @@ try {
         }
         $msg = 'Lead atualizado com sucesso.';
     } else {
-        $sql = "INSERT INTO leads (empresa, nome_contato, telefone, origem, estagio, responsavel_id, data_visita_agendada, observacoes)
-                VALUES (:empresa, :nome_contato, :telefone, :origem, :estagio, :responsavel_id, :data_visita, :observacoes)";
+        $sql = "INSERT INTO leads (empresa, nome_contato, telefone, origem, estagio, responsavel_id, data_visita_agendada, observacoes, tipo_operacao, atendimento)
+                VALUES (:empresa, :nome_contato, :telefone, :origem, :estagio, :responsavel_id, :data_visita, :observacoes, :tipo_operacao, :atendimento)";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([
             ':empresa' => $empresa,
@@ -93,6 +100,8 @@ try {
             ':responsavel_id' => $responsavelId,
             ':data_visita' => $dataVisitaSql,
             ':observacoes' => $observacoes,
+            ':tipo_operacao' => $tipoOperacao,
+            ':atendimento' => $atendimento,
         ]);
         $leadId = (int)$pdo->lastInsertId();
 
@@ -112,7 +121,7 @@ try {
 } catch (PDOException $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
     error_log('Erro salvar_lead: ' . $e->getMessage());
-    $redirect = $leadId ? "form_lead.php?id={$leadId}" : 'form_lead.php';
-    header("Location: {$redirect}&status=error&msg=" . urlencode('Erro ao salvar lead.'));
+    $redirect = $leadId ? "form_lead.php?id={$leadId}&" : 'form_lead.php?';
+    header("Location: {$redirect}status=error&msg=" . urlencode('Erro ao salvar lead.'));
     exit;
 }

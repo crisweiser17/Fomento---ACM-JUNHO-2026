@@ -1,6 +1,7 @@
 <?php require_once 'auth_check.php'; ?>
 <?php
 require_once 'db_connection.php';
+require_once 'lead_perfil.php';
 
 $pageTitle = 'Novo Lead';
 $lead = [
@@ -13,6 +14,8 @@ $lead = [
     'responsavel_id' => '',
     'data_visita_agendada' => '',
     'observacoes' => '',
+    'tipo_operacao' => null,
+    'atendimento' => null,
 ];
 $editMode = false;
 
@@ -92,6 +95,25 @@ require_once 'head.php';
                         </select>
                     </div>
 
+                    <div class="col-md-6">
+                        <span class="form-label-strong" id="rot-tipo">O que procura</span>
+                        <div class="btn-group w-100" role="group" aria-labelledby="rot-tipo">
+                            <?php foreach (LEAD_TIPOS_OPERACAO as $valor => $rotulo): ?>
+                                <input type="radio" class="btn-check" name="tipo_operacao" id="tipo_<?php echo $valor; ?>" value="<?php echo $valor; ?>" <?php echo ($lead['tipo_operacao'] ?? '') === $valor ? 'checked' : ''; ?>>
+                                <label class="btn btn-outline-primary" for="tipo_<?php echo $valor; ?>"><i class="bi <?php echo $valor === 'emprestimo' ? 'bi-cash-coin' : 'bi-arrow-return-left'; ?>"></i> <?php echo $rotulo; ?></label>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <span class="form-label-strong" id="rot-atendimento">Como vai ser o processo</span>
+                        <div class="btn-group w-100" role="group" aria-labelledby="rot-atendimento">
+                            <?php foreach (LEAD_ATENDIMENTOS as $valor => $rotulo): ?>
+                                <input type="radio" class="btn-check" name="atendimento" id="atend_<?php echo $valor; ?>" value="<?php echo $valor; ?>" <?php echo ($lead['atendimento'] ?? '') === $valor ? 'checked' : ''; ?>>
+                                <label class="btn btn-outline-primary" for="atend_<?php echo $valor; ?>"><i class="bi <?php echo $valor === 'digital' ? 'bi-laptop' : 'bi-geo-alt'; ?>"></i> <?php echo $rotulo; ?></label>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+
                     <div class="col-md-7">
                         <label class="form-label-strong">Nome do contato *</label>
                         <input type="text" name="nome_contato" class="form-control" required
@@ -130,7 +152,7 @@ require_once 'head.php';
                         </select>
                     </div>
 
-                    <div class="col-md-6">
+                    <div class="col-md-6" id="campo-visita">
                         <label class="form-label-strong">Visita agendada para</label>
                         <input type="datetime-local" name="data_visita_agendada" class="form-control"
                                value="<?php echo htmlspecialchars($lead['data_visita_agendada'] ?? ''); ?>">
@@ -156,6 +178,10 @@ require_once 'head.php';
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             $('#telefone').inputmask({ mask: "(99) 9999[9]-9999", greedy: false, clearIncomplete: true, placeholder: "_" });
+            // Processo digital não tem visita: o campo some (o valor salvo continua até alguém limpar).
+            function syncVisita() { $('#campo-visita').toggle(!$('#atend_digital').is(':checked')); }
+            $('input[name="atendimento"]').on('change', syncVisita);
+            syncVisita();
         });
     </script>
 </body>

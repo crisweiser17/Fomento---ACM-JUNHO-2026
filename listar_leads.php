@@ -1,6 +1,7 @@
 <?php require_once 'auth_check.php'; ?>
 <?php
 require_once 'db_connection.php';
+require_once 'lead_perfil.php';
 require_once 'whatsapp_helpers.php';
 require_once 'ui_helpers.php';
 
@@ -408,7 +409,8 @@ require_once 'head.php';
                                             <span class="text-muted small">—</span>
                                         <?php endif; ?>
                                     </td>
-                                    <td><?php echo origemBadge($lead['origem']); ?></td>
+                                    <td><?php echo origemBadge($lead['origem']); ?>
+                                        <?php if ($perfil = lead_perfil_pills($lead['tipo_operacao'] ?? null, $lead['atendimento'] ?? null)): ?><div class="d-flex flex-wrap gap-1 mt-1"><?php echo $perfil; ?></div><?php endif; ?></td>
                                     <td><?php echo estagioBadge($lead['estagio']); ?></td>
                                     <td class="small text-muted">
                                         <?php echo $lead['responsavel_email'] ? htmlspecialchars($lead['responsavel_email']) : '—'; ?>
