@@ -264,8 +264,10 @@ function atualizarLucroComCompensacao($operacaoId) {
  * @param float $valor Valor a ser formatado
  * @return string Valor formatado
  */
-function formatarMoeda($valor) {
-    return 'R$ ' . number_format($valor, 2, ',', '.');
+if (!function_exists('formatarMoeda')) { // também declarada em funcoes_lucro.php / funcoes_calculo_central.php
+    function formatarMoeda($valor) {
+        return 'R$ ' . number_format($valor, 2, ',', '.');
+    }
 }
 
 /**
@@ -274,8 +276,10 @@ function formatarMoeda($valor) {
  * @param float $percentual Percentual a ser formatado
  * @return string Percentual formatado
  */
-function formatarPercentual($percentual) {
-    return number_format($percentual, 2, ',', '.') . '%';
+if (!function_exists('formatarPercentual')) { // também declarada em funcoes_lucro.php / funcoes_calculo_central.php
+    function formatarPercentual($percentual) {
+        return number_format($percentual, 2, ',', '.') . '%';
+    }
 }
 
 /**

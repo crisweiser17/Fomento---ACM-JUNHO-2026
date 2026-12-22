@@ -297,6 +297,36 @@ if ($preselect_cliente_id !== null) {
               </div>
               </fieldset>
 
+              <!-- Renovação com abatimento (empréstimo; aparece quando o tomador tem parcelas em aberto) -->
+              <div class="sim-card sim-card-loan mb-4" id="cardRenovacao" style="display: none;">
+                  <div class="sim-card-head">
+                      <span class="step-num"><i class="bi bi-arrow-repeat"></i></span>
+                      <h2>Renovação com abatimento</h2>
+                      <span class="head-meta" id="renovacaoResumoTopo"></span>
+                  </div>
+                  <div class="sim-card-body">
+                      <div class="form-check form-switch mb-1">
+                          <input class="form-check-input" type="checkbox" role="switch" id="renovacaoAtiva">
+                          <label class="form-check-label fw-semibold" for="renovacaoAtiva">Abater o saldo do empréstimo anterior deste valor</label>
+                      </div>
+                      <div class="field-hint mb-3">As parcelas marcadas são quitadas pelo novo empréstimo. A vencer entram pelo valor presente (sem os juros futuros); vencidas entram com multa e juros de hoje.</div>
+                      <div id="renovacaoDetalhe" style="display: none;">
+                          <div class="table-responsive">
+                              <table class="table table-sm align-middle mb-3">
+                                  <thead><tr><th style="width:36px"></th><th>Parcela</th><th>Vencimento</th><th class="text-end d-none d-sm-table-cell">Valor original</th><th class="text-end">Abate</th></tr></thead>
+                                  <tbody id="renovacaoParcelas"></tbody>
+                              </table>
+                          </div>
+                          <div class="row g-2 text-center">
+                              <div class="col-4"><div class="small text-muted">Novo empréstimo</div><div class="fw-bold" id="renovacaoNovo">—</div></div>
+                              <div class="col-4"><div class="small text-muted">Abatimento</div><div class="fw-bold text-danger" id="renovacaoAbate">—</div></div>
+                              <div class="col-4"><div class="small text-muted">Liberado em dinheiro</div><div class="fw-bold text-success" id="renovacaoLiberado">—</div></div>
+                          </div>
+                          <div class="alert alert-danger small py-2 mt-2 mb-0" id="renovacaoAviso" style="display: none;">O novo empréstimo precisa ser maior que o saldo a abater.</div>
+                      </div>
+                  </div>
+              </div>
+
               <!-- Card 4: Títulos a Descontar -->
               <div class="sim-card sim-card-titles" id="simStep4">
                   <div class="sim-card-head">
@@ -2224,6 +2254,14 @@ if ($preselect_cliente_id !== null) {
           lastInputDataForRegister.tem_garantia = document.getElementById('temGarantia').value === 'Sim' ? 1 : 0;
           lastInputDataForRegister.descricao_garantia = document.getElementById('descricaoGarantia').value;
           
+          // Renovação com abatimento: só os ids; o servidor recalcula o saldo.
+          lastInputDataForRegister.renovacao = (isEmprestimo && window.renovacaoSelecionada) ? window.renovacaoSelecionada() : null;
+          if (lastInputDataForRegister.renovacao && window.renovacaoValida && !window.renovacaoValida()) {
+              registerFeedback.textContent = 'Erro: o novo empréstimo precisa ser maior que o saldo a abater.';
+              registerFeedback.className = 'mt-2 alert alert-danger p-1 text-center';
+              return;
+          }
+
           // Adiciona dados de compensação se houver
           if (compensacaoAtiva && compensacaoAtiva.recebiveis && compensacaoAtiva.recebiveis.length > 0) {
               lastInputDataForRegister.compensacao_data = {
@@ -2247,6 +2285,7 @@ if ($preselect_cliente_id !== null) {
                    registerFeedback.className = 'mt-2 alert alert-success p-1 text-center';
                    // Limpa dados de compensação após registro bem-sucedido
                    compensacaoAtiva = null;
+                   if (window.renovacaoRecarregar) window.renovacaoRecarregar();
                    document.getElementById('compensacaoInfo').style.display = 'none';
                    
                    // Mostrar seção de upload de arquivos
@@ -2774,5 +2813,76 @@ if (exportPdfClienteBtn) { // Verifica se o botão existe no HTML
    });
    </script>
 
+<script>
+// Renovação com abatimento (empréstimo): busca as parcelas em aberto do tomador e mostra o líquido a liberar.
+(function () {
+    const card = document.getElementById('cardRenovacao');
+    const ativa = document.getElementById('renovacaoAtiva');
+    const detalhe = document.getElementById('renovacaoDetalhe');
+    const corpo = document.getElementById('renovacaoParcelas');
+    const tomador = document.getElementById('tomador');
+    const valorEmprestimo = document.getElementById('valorEmprestimo');
+    const brl = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const dataBr = d => d.split('-').reverse().join('/');
+    let parcelas = [];
+
+    const isEmprestimo = () => (document.querySelector('input[name="tipoOperacao"]:checked') || {}).value === 'emprestimo';
+    const selecionadas = () => [...corpo.querySelectorAll('input[type=checkbox]:checked')].map(c => parseInt(c.value, 10));
+    const abatimento = () => parcelas.filter(p => selecionadas().includes(p.id)).reduce((s, p) => s + p.saldo, 0);
+    const novoValor = () => parseFloat(valorEmprestimo.value) || 0;
+
+    function atualizarTotais() {
+        const a = abatimento(), v = novoValor(), lib = v - a;
+        document.getElementById('renovacaoNovo').textContent = v ? brl(v) : '—';
+        document.getElementById('renovacaoAbate').textContent = brl(a);
+        document.getElementById('renovacaoLiberado').textContent = v ? brl(lib) : '—';
+        document.getElementById('renovacaoAviso').style.display = (ativa.checked && v && lib <= 0) ? 'block' : 'none';
+    }
+
+    function render() {
+        corpo.innerHTML = parcelas.map(p => `
+            <tr>
+                <td><input class="form-check-input" type="checkbox" value="${p.id}" id="ren-${p.id}" checked></td>
+                <td><label for="ren-${p.id}" class="mb-0">Op. #${p.operacao_id} · ${p.numero}/${p.total_parcelas}</label></td>
+                <td>${dataBr(p.vencimento)} ${p.vencida ? '<span class="badge text-bg-danger">vencida</span>' : ''}</td>
+                <td class="text-end d-none d-sm-table-cell">${brl(p.face)}</td>
+                <td class="text-end fw-semibold">${brl(p.saldo)}</td>
+            </tr>`).join('');
+        const ops = [...new Set(parcelas.map(p => '#' + p.operacao_id))].join(', ');
+        document.getElementById('renovacaoResumoTopo').textContent =
+            `${parcelas.length} parcela(s) em aberto em ${ops} · saldo hoje ${brl(parcelas.reduce((s, p) => s + p.saldo, 0))}`;
+        atualizarTotais();
+    }
+
+    async function carregar() {
+        parcelas = [];
+        ativa.checked = false;
+        detalhe.style.display = 'none';
+        card.style.display = 'none';
+        if (!isEmprestimo() || !tomador.value) return;
+        try {
+            const j = await (await fetch('buscar_renovacao.php?tomador_id=' + encodeURIComponent(tomador.value), { cache: 'no-store' })).json();
+            parcelas = j.parcelas || [];
+        } catch (e) { parcelas = []; }
+        if (!parcelas.length) return;
+        render();
+        card.style.display = 'block';
+    }
+
+    ativa.addEventListener('change', () => { detalhe.style.display = ativa.checked ? 'block' : 'none'; atualizarTotais(); });
+    corpo.addEventListener('change', atualizarTotais);
+    ['input', 'change'].forEach(ev => valorEmprestimo.addEventListener(ev, atualizarTotais));
+    const gerar = document.getElementById('btnGerarParcelas');
+    if (gerar) gerar.addEventListener('click', () => setTimeout(atualizarTotais, 300));
+    tomador.addEventListener('change', carregar);
+    document.querySelectorAll('input[name="tipoOperacao"]').forEach(r => r.addEventListener('change', carregar));
+
+    window.renovacaoSelecionada = () => (ativa.checked && isEmprestimo() && selecionadas().length)
+        ? { tomador_id: tomador.value, recebiveis: selecionadas() } : null;
+    window.renovacaoValida = () => novoValor() - abatimento() > 0;
+    window.renovacaoRecarregar = carregar;
+    carregar();
+})();
+</script>
 </body>
 </html>

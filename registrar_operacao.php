@@ -18,6 +18,7 @@ try {
     require_once 'db_connection.php';
 require_once 'funcoes_compensacao.php';
 require_once 'funcoes_lucro.php'; // Garante que $pdo está disponível
+require_once 'funcoes_renovacao.php';
 } catch (Exception $e) {
     echo json_encode(['success' => false, 'error' => 'Erro ao carregar dependências.']);
     exit;
@@ -269,6 +270,30 @@ if ($compensacaoData && isset($compensacaoData['recebiveis']) && is_array($compe
     $valorTotalCompensacao = $valorTotalValidado;
 }
 
+// Renovação com abatimento (só empréstimo): parcelas abertas do mesmo tomador são quitadas
+// pelo novo empréstimo. Saldo recalculado aqui; o navegador só manda os ids.
+$renovacao = null;
+$renovacaoInput = $input['renovacao'] ?? null;
+if ($tipoOperacao === 'emprestimo' && is_array($renovacaoInput) && !empty($renovacaoInput['recebiveis'])) {
+    $tomadorRenovacao = (int) ($input['tomador_id'] ?? 0);
+    $renovacao = renovacao_calcular($pdo, $tomadorRenovacao, (array) $renovacaoInput['recebiveis']);
+    if ($renovacao['erro'] !== null) {
+        echo json_encode(['success' => false, 'error' => $renovacao['erro']]);
+        exit;
+    }
+    [$liberadoRenovacao, $erroRenovacao] = renovacao_valor_liberado((float) $totalLiquidoPago_recalc, $renovacao['total']);
+    if ($erroRenovacao !== null) {
+        echo json_encode(['success' => false, 'error' => $erroRenovacao]);
+        exit;
+    }
+    // No empréstimo o líquido segue sendo o principal; o abatimento vai em valor_total_compensacao.
+    $recebiveisCompensados = [];
+    $valorTotalCompensacao = $renovacao['total'];
+    $opsRenovadas = implode(', #', array_unique(array_column($renovacao['parcelas'], 'operacao_id')));
+    $notas = trim($notas . "\nRenovação com abatimento da(s) operação(ões) #{$opsRenovadas}: abatido R$ "
+        . number_format($renovacao['total'], 2, ',', '.') . '; liberado em dinheiro R$ ' . number_format($liberadoRenovacao, 2, ',', '.') . '.');
+}
+
 // --- Inserção no Banco de Dados ---
 // --- Inserção no Banco de Dados ---
 // --- Inserção no Banco de Dados ---
@@ -363,6 +388,10 @@ try { // <<< O TRY COMEÇA AQUI e engloba TUDO até o commit
         }
         
 
+    }
+
+    if ($renovacao !== null) {
+        renovacao_processar($pdo, (int) $operacaoId, $renovacao['parcelas']);
     }
 
     // SE TUDO DEU CERTO ATÉ AQUI, CONFIRMA A TRANSAÇÃO (DENTRO DO TRY)

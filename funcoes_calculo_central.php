@@ -238,8 +238,10 @@ function calcularTotaisOperacao($titulos, $data_operacao, $taxa_mensal, $cobrar_
  * @param float $valor Valor a ser formatado
  * @return string Valor formatado (ex: "R$ 1.234,56")
  */
-function formatarMoeda($valor) {
-    return 'R$ ' . number_format($valor, 2, ',', '.');
+if (!function_exists('formatarMoeda')) { // também declarada em funcoes_lucro.php / funcoes_calculo_central.php
+    function formatarMoeda($valor) {
+        return 'R$ ' . number_format($valor, 2, ',', '.');
+    }
 }
 
 /**
@@ -248,8 +250,10 @@ function formatarMoeda($valor) {
  * @param int $decimais Número de casas decimais
  * @return string Percentual formatado (ex: "5,50%")
  */
-function formatarPercentual($percentual, $decimais = 2) {
-    return number_format($percentual, $decimais, ',', '.') . '%';
+if (!function_exists('formatarPercentual')) { // também declarada em funcoes_lucro.php / funcoes_calculo_central.php
+    function formatarPercentual($percentual, $decimais = 2) {
+        return number_format($percentual, $decimais, ',', '.') . '%';
+    }
 }
 
 /**

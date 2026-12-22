@@ -659,7 +659,7 @@ require_once 'head.php';
                         </div>
                         <?php if ($operacao['valor_total_compensacao'] > 0): ?>
                         <div class="col-md-6">
-                            <strong class="text-muted d-block mb-1">Abatimento:</strong>
+                            <strong class="text-muted d-block mb-1"><?php echo $isEmprestimo ? 'Abatido (renovação):' : 'Abatimento:'; ?></strong>
                              <div class="fs-6 text-warning fw-bold"><?php echo formatHtmlCurrency(-$operacao['valor_total_compensacao']); ?></div>
                         </div>
                         <?php 
@@ -691,10 +691,23 @@ require_once 'head.php';
                         
                         <!-- Totais Finais agrupados na direita -->
                         <div class="col-md-6 offset-md-6 border-top pt-3 mt-3">
+                            <?php if ($isEmprestimo && (float) $operacao['valor_total_compensacao'] > 0):
+                                // Renovação: líquido guardado é o principal; o abatimento quitou o empréstimo anterior.
+                                $liberadoDinheiro = $totalLiquidoPagoCalculado - (float) $operacao['valor_total_compensacao']; ?>
+                            <div class="mb-2">
+                                <strong class="text-muted d-block mb-1">Valor do empréstimo:</strong>
+                                <div class="fs-6 fw-bold"><?php echo formatHtmlCurrency($totalLiquidoPagoCalculado); ?></div>
+                            </div>
+                            <div class="mb-3">
+                                <strong class="text-muted d-block mb-1">Liberado em dinheiro (após abatimento):</strong>
+                                <div class="fs-5 fw-bold"><?php echo formatHtmlCurrency($liberadoDinheiro); ?></div>
+                            </div>
+                            <?php else: ?>
                             <div class="mb-3">
                                 <strong class="text-muted d-block mb-1"><?php echo $labelValorLiberado; ?></strong>
                                 <div class="fs-5 fw-bold"><?php echo formatHtmlCurrency($totalLiquidoPagoCalculado); ?></div>
                             </div>
+                            <?php endif; ?>
                             <div>
                                 <strong class="text-muted d-block mb-1"><?php echo $labelResultadoLiquido; ?></strong>
                                 <div class="fs-5 text-success fw-bold"><?php echo formatHtmlCurrency($totalLucroLiquidoCalculado); ?> <small class="text-muted fs-6">(<?php echo number_format($percentualLucroLiquido, 2, ',', '.') . '%'; ?>)</small></div>
@@ -729,7 +742,19 @@ require_once 'head.php';
                                             $total_presente = array_sum(array_column($compensacoes, 'valor_presente_compensacao'));
                                             $custo_antecipacao = $total_compensado - $total_presente;
                                             
+                                            // Empréstimo: as compensações são a renovação com abatimento (parcelas quitadas pelo valor do dia).
+                                            if ($isEmprestimo) {
+                                                $observacoes = str_replace("=== ENCONTRO DE CONTAS ===", "=== PARCELAS QUITADAS NA RENOVAÇÃO ===", $observacoes);
+                                            }
                                             foreach ($compensacoes as $comp) {
+                                                if ($isEmprestimo) {
+                                                    $opRec = (int) $pdo->query("SELECT operacao_id FROM recebiveis WHERE id = " . (int) $comp['recebivel_id'])->fetchColumn();
+                                                    $observacoes .= "\n• Parcela #{$comp['recebivel_id']} (venc. " . date('d/m/Y', strtotime($comp['recebivel_data_vencimento'])) . ")"
+                                                        . " — valor original R$ " . number_format($comp['valor_compensado'], 2, ',', '.')
+                                                        . ", abatido R$ " . number_format($comp['valor_presente_compensacao'], 2, ',', '.')
+                                                        . ($opRec ? " <a href='detalhes_operacao.php?id={$opRec}' target='_blank'>Ver operação #{$opRec}</a>" : '') . "\n";
+                                                    continue;
+                                                }
                                                 // Buscar a operação que contém este recebível para criar o link
                                                 $operacao_recebivel = null;
                                                 try {
@@ -761,9 +786,16 @@ require_once 'head.php';
                                                 }
                                             }
                                             
+                                            if ($isEmprestimo) {
+                                                $observacoes .= "\n• Total original: R$ " . number_format($total_compensado, 2, ',', '.')
+                                                    . " · abatido: R$ " . number_format($total_presente, 2, ',', '.') . "\n";
+                                                $observacoes .= "• " . ($custo_antecipacao < 0 ? 'Multa e juros recebidos no abatimento' : 'Desconto dado ao cliente (juros futuros)')
+                                                    . ": R$ " . number_format(abs($custo_antecipacao), 2, ',', '.') . "\n";
+                                            } else {
                                             $observacoes .= "\n• Resumo: R$ " . number_format($total_compensado, 2, ',', '.') . " compensados\n";
-                                            $observacoes .= "• Valor presente: R$ " . number_format($total_presente, 2, ',', '.') . " recebidos\n";
-                                            $observacoes .= "• Custo da antecipação (crédito ao cliente): R$ " . number_format($custo_antecipacao, 2, ',', '.') . "\n";
+                                                $observacoes .= "• Valor presente: R$ " . number_format($total_presente, 2, ',', '.') . " recebidos\n";
+                                                $observacoes .= "• Custo da antecipação (crédito ao cliente): R$ " . number_format($custo_antecipacao, 2, ',', '.') . "\n";
+                                            }
                                         }
                                     } catch (Exception $e) {
                                         $observacoes .= "\n\n[Erro ao carregar detalhes da compensação: " . $e->getMessage() . "]";
