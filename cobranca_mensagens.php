@@ -8,6 +8,13 @@ function primeiro_nome(?string $nome): string
     return $partes[0] === '' ? '' : mb_convert_case(mb_strtolower($partes[0]), MB_CASE_TITLE, 'UTF-8');
 }
 
+/** Razão social do config.json (Configurações), usada no texto das cobranças. */
+function nome_empresa_config(): string
+{
+    $cfg = json_decode((string) @file_get_contents(__DIR__ . '/config.json'), true);
+    return trim((string) ($cfg['empresa_razao_social'] ?? ''));
+}
+
 function moeda_br(float $valor): string
 {
     return 'R$ ' . number_format($valor, 2, ',', '.');

@@ -24,12 +24,6 @@ function cobranca_registrar(PDO $pdo, array $ids, string $telefone): void
     }
 }
 
-function cobranca_nome_empresa(): string
-{
-    $cfg = json_decode((string) @file_get_contents(__DIR__ . '/config.json'), true);
-    return trim((string) ($cfg['empresa_razao_social'] ?? ''));
-}
-
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_valido()) {
     cobranca_falha('Sessão expirada. Recarregue a página e tente de novo.');
 }
@@ -51,7 +45,7 @@ if ($recebivelId > 0) {
         cobranca_falha('Esta parcela já foi paga.');
     }
     $mensagem = mensagem_cobranca_parcela([
-        'nome' => $r['devedor_nome'], 'empresa' => cobranca_nome_empresa(),
+        'nome' => $r['devedor_nome'], 'empresa' => nome_empresa_config(),
         'numero' => $r['numero_parcela'], 'total' => $r['total_parcelas'], 'vencimento' => $r['data_vencimento'],
         'valor_original' => (float) $r['valor_original'], 'valor_atual' => $pix['valor'] ?: (float) $r['valor_original'],
         'copia_cola' => $pix['copia_cola'], 'link' => pix_link_publico($recebivelId),
@@ -74,7 +68,7 @@ if ($sacadoId > 0) {
         'numero' => $l['numero_parcela'], 'total' => $l['total_parcelas'], 'vencimento' => $l['data_vencimento'],
         'valor_atual' => $l['valor_atual'], 'link' => pix_link_publico((int) $l['id']),
     ], $linhas);
-    $mensagem = mensagem_cobranca_cliente((string) $linhas[0]['devedor_nome'], cobranca_nome_empresa(), $parcelas);
+    $mensagem = mensagem_cobranca_cliente((string) $linhas[0]['devedor_nome'], nome_empresa_config(), $parcelas);
     cobranca_registrar($pdo, array_column($linhas, 'id'), $telefone);
     header('Location: ' . link_whatsapp($telefone, $mensagem));
     exit;

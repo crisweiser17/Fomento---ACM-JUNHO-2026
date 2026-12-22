@@ -13,9 +13,6 @@ return [
     'zapi_token' => '',
     'zapi_client_token' => '',
 
-    // Liga a cobrança automática de parcelas vencidas (o aviso do dia do vencimento sai sempre).
-    'cobranca_automatica' => false,
-
     // Santander Pix (conta LCMX). Certificado = e-CNPJ A1 em storage/certs/ (fora do git).
     'santander_client_id' => '',
     'santander_client_secret' => '',

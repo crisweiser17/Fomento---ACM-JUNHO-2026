@@ -4,7 +4,7 @@
  *   (minuto = barra-5) * * * *  php /home/master/applications/<APP>/public_html/cron/run_all.php >> /tmp/acm_cron.log 2>&1
  *
  *   - Reconciliação Pix (baixa automática): toda execução
- *   - Avisos de cobrança por WhatsApp:       a cada 30 min (quando configurado)
+ *   - Avisos de cobrança por WhatsApp:       a cada 30 min, das 06h às 20h (quando a Z-API está configurada)
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -26,6 +26,8 @@ if ($trava === false || !flock($trava, LOCK_EX | LOCK_NB)) {
 
 require_once dirname(__DIR__) . '/db_connection.php';
 require_once dirname(__DIR__) . '/pix_cobranca.php';
+require_once dirname(__DIR__) . '/cobranca_automatica.php';
+require_once dirname(__DIR__) . '/zapi.php';
 
 function cron_log(string $msg): void
 {
@@ -39,6 +41,21 @@ function cron_etapa(string $nome, callable $fn): void
     } catch (Throwable $e) {
         cron_log("ERRO em $nome: " . $e->getMessage());
     }
+}
+
+// Avisos de WhatsApp: 1x por janela de 30 min (o cron roda a cada 5).
+$slot = date('Y-m-d H:') . ((int) date('i') < 30 ? '00' : '30');
+$marcaAvisos = $estado . '/avisos.slot';
+if (trim((string) @file_get_contents($marcaAvisos)) !== $slot) {
+    file_put_contents($marcaAvisos, $slot, LOCK_EX);
+    cron_etapa('avisos_whatsapp', function () use ($pdo) {
+        if (!zapi_configurada()) {
+            cron_log('avisos: pulado — Z-API não configurada');
+            return;
+        }
+        $r = cobranca_enviar_avisos($pdo, 'enviarMensagemZApi', nome_empresa_config(), 'pix_link_publico');
+        cron_log("avisos: {$r['enviados']} enviados, {$r['falhas']} falhas" . ($r['motivo'] ? " — {$r['motivo']}" : ''));
+    });
 }
 
 cron_etapa('reconciliar_pix', function () use ($pdo) {

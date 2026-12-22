@@ -67,7 +67,7 @@ function cobranca_buscar_vencidos(PDO $pdo, array $f = []): array
                    " . SQL_CAPITAL_RECEBIVEL . " AS capital,
                    " . SQL_NUMERO_PARCELA . " AS numero_parcela,
                    " . SQL_TOTAL_PARCELAS . " AS total_parcelas,
-                   (SELECT MAX(w.criado_em) FROM whatsapp_envios w WHERE w.recebivel_id = r.id) AS ultima_cobranca
+                   (SELECT MAX(w.criado_em) FROM whatsapp_envios w WHERE w.recebivel_id = r.id AND (w.http_code IS NULL OR w.http_code = 200)) AS ultima_cobranca
               FROM recebiveis r
               JOIN operacoes o ON o.id = r.operacao_id
               LEFT JOIN clientes s ON s.id = r.sacado_id
@@ -102,8 +102,8 @@ function cobranca_agrupar(array $linhas, string $campo): array
         $g['qtd']++;
         $g['total_original'] += $l['valor_original'];
         $g['total_atual'] += $l['valor_atual'];
-        $g['capital'] += $l['capital'];
-        $g['dias_max'] = max($g['dias_max'], $l['dias_atraso']);
+        $g['capital'] += $l['capital'] ?? 0.0;
+        $g['dias_max'] = max($g['dias_max'], $l['dias_atraso'] ?? 0);
         if (!empty($l['ultima_cobranca']) && $l['ultima_cobranca'] > (string) $g['ultima_cobranca']) {
             $g['ultima_cobranca'] = $l['ultima_cobranca'];
         }

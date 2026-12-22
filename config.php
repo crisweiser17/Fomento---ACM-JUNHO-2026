@@ -137,7 +137,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             "empresa_representante_cpf" => $newEmpresaRepresentanteCpf,
             "empresa_endereco" => $newEmpresaEndereco,
             "empresa_email" => $newEmpresaEmail,
-            "empresa_whatsapp" => $newEmpresaWhatsapp
+            "empresa_whatsapp" => $newEmpresaWhatsapp,
+            "cobranca_automatica" => isset($_POST['cobranca_automatica'])
         ];
 
         if (file_put_contents($configFilePath, json_encode($config, JSON_PRETTY_PRINT))) {
@@ -402,6 +403,16 @@ require_once 'head.php';
                                 <span class="input-group-text">%</span>
                             </div>
                             <div class="help-line">Cobrada uma única vez sobre o valor original.</div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mt-1 pb-3 mb-3 border-bottom">
+                        <div class="col-12">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="cobranca_automatica" name="cobranca_automatica" value="1" <?php echo !empty($currentConfig['cobranca_automatica']) ? 'checked' : ''; ?>>
+                                <label class="form-check-label" for="cobranca_automatica">Cobrar parcelas vencidas automaticamente pelo WhatsApp</label>
+                            </div>
+                            <div class="help-line">Uma mensagem por dia para cada cliente com empréstimo em atraso (entre 6h e 20h), com o link Pix de cada parcela. O aviso no dia do vencimento sai sempre, mesmo desligado. Parcelas marcadas como perda nunca são cobradas.</div>
                         </div>
                     </div>
 
