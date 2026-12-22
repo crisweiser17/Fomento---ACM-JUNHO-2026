@@ -1,5 +1,6 @@
 <?php
 // Página PÚBLICA de pagamento de uma parcela (sem login). Link assinado: pix.php?id=..&t=..
+require_once 'fuso_horario.php';
 require_once 'db_connection.php';
 require_once 'pix_cobranca.php';
 require_once 'functions.php';

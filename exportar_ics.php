@@ -37,20 +37,20 @@ if ($filtro_data_fim && DateTime::createFromFormat('Y-m-d', $filtro_data_fim)) {
 $quick_filter = isset($_GET['quick_filter']) ? $_GET['quick_filter'] : 'todos';
 
 if ($quick_filter === 'inadimplentes') {
-    $whereClauses[] = "status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND data_vencimento < CURDATE()";
+    $whereClauses[] = "status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND data_vencimento < CURDATE()";
 } elseif ($quick_filter === 'recebidos') {
     $whereClauses[] = "status IN ('Recebido', 'Compensado', 'Totalmente Compensado')";
 } elseif ($quick_filter === 'a_receber') {
-    $whereClauses[] = "status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND data_vencimento >= CURDATE()";
+    $whereClauses[] = "status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND data_vencimento >= CURDATE()";
 } elseif ($quick_filter === 'vencendo_7_dias') {
-    $whereClauses[] = "status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)";
+    $whereClauses[] = "status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)";
 } elseif ($quick_filter === 'vencendo_hoje') {
-    $whereClauses[] = "status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND data_vencimento = CURDATE()";
+    $whereClauses[] = "status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND data_vencimento = CURDATE()";
 } elseif ($quick_filter === 'problemas') {
     $whereClauses[] = "status = 'Problema'";
 }
 
-$whereSql = !empty($whereClauses) ? "WHERE " . implode(" AND ", $whereClauses) : "WHERE status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado')";
+$whereSql = !empty($whereClauses) ? "WHERE " . implode(" AND ", $whereClauses) : "WHERE status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido')";
 
 try {
     $sql = "SELECT * FROM recebiveis $whereSql ORDER BY data_vencimento ASC";

@@ -43,15 +43,15 @@ if ($filtro_data_fim && DateTime::createFromFormat('Y-m-d', $filtro_data_fim)) {
 $quick_filter = isset($_GET['quick_filter']) ? $_GET['quick_filter'] : 'todos';
 
 if ($quick_filter === 'inadimplentes') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND r.data_vencimento < CURDATE()";
+    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento < CURDATE()";
 } elseif ($quick_filter === 'recebidos') {
     $whereClauses[] = "r.status IN ('Recebido', 'Compensado', 'Totalmente Compensado')";
 } elseif ($quick_filter === 'a_receber') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND r.data_vencimento >= CURDATE()";
+    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento >= CURDATE()";
 } elseif ($quick_filter === 'vencendo_7_dias') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND r.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)";
+    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)";
 } elseif ($quick_filter === 'vencendo_hoje') {
-    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado') AND r.data_vencimento = CURDATE()";
+    $whereClauses[] = "r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido') AND r.data_vencimento = CURDATE()";
 } elseif ($quick_filter === 'problemas') {
     $whereClauses[] = "r.status = 'Problema'";
 }

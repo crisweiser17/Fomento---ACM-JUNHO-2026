@@ -11,18 +11,8 @@
  * derrubando o token CSRF e causando "Sessão expirada ou requisição inválida".
  */
 
-require_once __DIR__ . '/timezones.php';
-
 // --- Timezone global do sistema (configurável em config.json)
-$authTzConfigPath = __DIR__ . '/config.json';
-$authConfiguredTz = null;
-if (file_exists($authTzConfigPath)) {
-    $authCfg = json_decode(file_get_contents($authTzConfigPath), true);
-    if (is_array($authCfg) && isset($authCfg['timezone'])) {
-        $authConfiguredTz = (string) $authCfg['timezone'];
-    }
-}
-date_default_timezone_set(resolveTimezone($authConfiguredTz));
+require_once __DIR__ . '/fuso_horario.php';
 
 // --- Sessão
 if (session_status() === PHP_SESSION_NONE) {

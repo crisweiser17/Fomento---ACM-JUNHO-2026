@@ -11,6 +11,7 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 chdir(dirname(__DIR__));
+require_once dirname(__DIR__) . '/fuso_horario.php'; // sem isso o PHP de linha de comando roda em UTC
 
 // Trava e marcas ficam no próprio app (não no /tmp compartilhado com outros apps do servidor).
 $estado = dirname(__DIR__) . '/storage/cron';
@@ -51,6 +52,10 @@ if (trim((string) @file_get_contents($marcaAvisos)) !== $slot) {
     cron_etapa('avisos_whatsapp', function () use ($pdo) {
         if (!zapi_configurada()) {
             cron_log('avisos: pulado — Z-API não configurada');
+            return;
+        }
+        if (pix_link_publico(1) === '') {
+            cron_log('avisos: pulado — app_url/pix_link_secret não configurados (mensagem sairia sem link de pagamento)');
             return;
         }
         $r = cobranca_enviar_avisos($pdo, 'enviarMensagemZApi', nome_empresa_config(), 'pix_link_publico');

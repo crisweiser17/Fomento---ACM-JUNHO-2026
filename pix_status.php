@@ -1,5 +1,6 @@
 <?php
 // Consulta pública (link assinado) usada pela pix.php: o Pix desta parcela já foi pago?
+require_once 'fuso_horario.php';
 require_once 'db_connection.php';
 require_once 'pix_cobranca.php';
 

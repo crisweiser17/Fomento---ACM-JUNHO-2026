@@ -79,7 +79,7 @@ try {
          LEFT JOIN operacoes o   ON r.operacao_id = o.id
          LEFT JOIN clientes ced  ON o.cedente_id = ced.id
          LEFT JOIN clientes sac  ON r.sacado_id = sac.id
-         WHERE r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado')
+         WHERE r.status NOT IN ('Recebido', 'Compensado', 'Totalmente Compensado', 'Perdido')
            AND r.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)
          ORDER BY r.data_vencimento ASC, valor_aberto DESC"
     );
