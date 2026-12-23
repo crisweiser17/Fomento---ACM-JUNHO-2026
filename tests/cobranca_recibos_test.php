@@ -4,16 +4,13 @@ require_once __DIR__ . '/../whatsapp_log.php';
 
 $msg = mensagem_recibo_parcela(['nome' => 'MARIA SOUZA', 'empresa' => 'LCMX', 'numero' => 3, 'total' => 10,
     'valor_pago' => 870.0, 'data' => '2026-12-22 00:00:00', 'forma' => 'Pix']);
-confere('recibo cumprimenta pelo primeiro nome', true, strpos($msg, 'Olá, Maria!') === 0);
-confere('recibo diz a parcela e a empresa', true, strpos($msg, 'parcela 3/10 do seu contrato com a LCMX') !== false);
-confere('recibo leva valor pago', true, strpos($msg, 'Valor pago: R$ 870,00') !== false);
-confere('recibo leva a data em pt-BR', true, strpos($msg, 'Data do pagamento: 22/12/2026') !== false);
-confere('recibo leva a forma', true, strpos($msg, 'Forma: Pix') !== false);
+confere('recibo: texto aprovado', "Oi, Maria! Recebemos o pagamento da parcela 3/10 com a LCMX.\n"
+    . "R\$ 870,00 · 22/12/2026 · Pix\n\nO recibo vai em PDF aqui. Obrigado!", $msg);
 
 $semForma = mensagem_recibo_parcela(['nome' => '', 'empresa' => '', 'numero' => 1, 'total' => 1,
     'valor_pago' => 50.0, 'data' => '2026-12-22', 'forma' => null]);
-confere('sem forma, linha some', false, strpos($semForma, 'Forma:') !== false);
-confere('sem empresa, sem "com a"', false, strpos($semForma, 'com a') !== false);
+confere('recibo sem forma, sem nome e sem empresa', "Oi! Recebemos o pagamento da parcela 1/1.\n"
+    . "R\$ 50,00 · 22/12/2026\n\nO recibo vai em PDF aqui. Obrigado!", $semForma);
 
 $base = ['devedor_nome' => 'JOSE', 'numero_parcela' => 1, 'total_parcelas' => 2, 'valor_recebido' => '100.00',
     'data_recebimento' => '2026-12-22 00:00:00', 'forma_recebimento' => 'Pix'];

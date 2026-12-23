@@ -5,7 +5,8 @@
 function primeiro_nome(?string $nome): string
 {
     $partes = preg_split('/\s+/', trim((string) $nome));
-    return $partes[0] === '' ? '' : mb_convert_case(mb_strtolower($partes[0]), MB_CASE_TITLE, 'UTF-8');
+    // "(cliente apagado)" e afins: não é nome de gente, melhor sem saudação
+    return !preg_match('/^\p{L}/u', $partes[0]) ? '' : mb_convert_case(mb_strtolower($partes[0]), MB_CASE_TITLE, 'UTF-8');
 }
 
 /** Nome da empresa nas cobranças: o apelido de Configurações; vazio = razão social. */
@@ -30,18 +31,30 @@ function data_br(string $ymd): string
     return $d ? $d->format('d/m/Y') : $ymd;
 }
 
-/** Bloco "como pagar": código copia e cola + link (cada um só se existir). */
-function bloco_pagamento_pix(string $copiaCola, string $link): string
+/** 31/12 — dia e mês, para as cobranças (o recibo leva a data completa). */
+function data_curta_br(string $ymd): string
 {
-    $linhas = [];
+    $d = DateTime::createFromFormat('Y-m-d', substr($ymd, 0, 10));
+    return $d ? $d->format('d/m') : $ymd;
+}
+
+function saudacao_cobranca(?string $nome): string
+{
+    $nome = primeiro_nome($nome);
+    return 'Oi' . ($nome !== '' ? ", {$nome}" : '') . '!';
+}
+
+/** Blocos "como pagar": código copia e cola + link (cada um só se existir). */
+function blocos_pagamento_pix(string $copiaCola, string $link): array
+{
+    $blocos = [];
     if ($copiaCola !== '') {
-        $linhas[] = "Para pagar pelo Pix, copie o código abaixo e cole no app do seu banco:";
-        $linhas[] = $copiaCola;
+        $blocos[] = "Pix copia e cola:\n{$copiaCola}";
     }
     if ($link !== '') {
-        $linhas[] = ($copiaCola !== '' ? 'Ou abra' : 'Para pagar pelo Pix, abra') . " o link de pagamento: {$link}";
+        $blocos[] = ($copiaCola !== '' ? 'Ou pague' : 'Pague') . " pelo link: {$link}";
     }
-    return implode("\n", $linhas);
+    return $blocos;
 }
 
 /**
@@ -51,77 +64,58 @@ function bloco_pagamento_pix(string $copiaCola, string $link): string
 function mensagem_cobranca_parcela(array $p, ?string $hoje = null): string
 {
     $hoje = $hoje ?? date('Y-m-d');
-    $nome = primeiro_nome($p['nome'] ?? '');
+    $oi = saudacao_cobranca($p['nome'] ?? '');
     $parcela = "parcela {$p['numero']}/{$p['total']}";
     $empresa = trim((string) ($p['empresa'] ?? ''));
-    $doContrato = $empresa !== '' ? " do seu contrato com a {$empresa}" : '';
+    $comEmpresa = $empresa !== '' ? " com a {$empresa}" : '';
+    $valor = moeda_br((float) $p['valor_atual']);
 
     if ($p['vencimento'] === $hoje) {
-        $abertura = "Passando para lembrar que a {$parcela}{$doContrato} vence hoje.";
-        $valor = 'Valor: ' . moeda_br((float) $p['valor_atual']) . '.';
+        $texto = "{$oi} A {$parcela}{$comEmpresa} vence hoje. Valor: {$valor}.";
     } elseif ($p['vencimento'] > $hoje) {
-        $abertura = "Passando para lembrar da {$parcela}{$doContrato}, com vencimento em " . data_br($p['vencimento']) . '.';
-        $valor = 'Valor: ' . moeda_br((float) $p['valor_atual']) . '.';
+        $texto = "{$oi} Lembrete" . ($empresa !== '' ? " da {$empresa}" : '') . ": a {$parcela} vence dia " . data_curta_br($p['vencimento']) . ". Valor: {$valor}.";
     } else {
-        $abertura = "Identificamos que a {$parcela}{$doContrato}, vencida em " . data_br($p['vencimento']) . ', ainda está em aberto.';
-        $valor = 'Valor atualizado até hoje: ' . moeda_br((float) $p['valor_atual']);
+        $texto = "{$oi} A {$parcela}{$comEmpresa} venceu dia " . data_curta_br($p['vencimento']) . " e ainda está em aberto.\nValor hoje: {$valor}";
         if ((float) $p['valor_atual'] > (float) $p['valor_original'] + 0.009) {
-            $valor .= ' (original ' . moeda_br((float) $p['valor_original']) . ' + multa e juros de atraso)';
+            $texto .= ' (' . moeda_br((float) $p['valor_original']) . ' + multa e juros)';
         }
-        $valor .= '.';
+        $texto .= '.';
     }
 
-    $partes = [
-        'Olá' . ($nome !== '' ? ", {$nome}" : '') . '! Tudo bem?',
-        $abertura,
-        $valor,
-        bloco_pagamento_pix((string) ($p['copia_cola'] ?? ''), (string) ($p['link'] ?? '')),
-        'Se já pagou, por favor desconsidere esta mensagem.',
-    ];
-    return implode("\n\n", array_filter($partes, static fn($l) => $l !== ''));
+    return implode("\n\n", [$texto, ...blocos_pagamento_pix((string) ($p['copia_cola'] ?? ''), (string) ($p['link'] ?? ''))]);
 }
 
-/** Recibo de parcela quitada. $p: nome, empresa, numero, total, valor_pago, data (Y-m-d…), forma (opcional). */
+/** Legenda do recibo em PDF da parcela quitada. $p: nome, empresa, numero, total, valor_pago, data (Y-m-d…), forma (opcional). */
 function mensagem_recibo_parcela(array $p): string
 {
-    $nome = primeiro_nome($p['nome'] ?? '');
     $empresa = trim((string) ($p['empresa'] ?? ''));
-    $doContrato = $empresa !== '' ? " do seu contrato com a {$empresa}" : '';
-    $dados = ['Valor pago: ' . moeda_br((float) $p['valor_pago']), 'Data do pagamento: ' . data_br((string) $p['data'])];
-    if (trim((string) ($p['forma'] ?? '')) !== '') {
-        $dados[] = 'Forma: ' . trim((string) $p['forma']);
-    }
+    $comEmpresa = $empresa !== '' ? " com a {$empresa}" : '';
+    $dados = array_filter([moeda_br((float) $p['valor_pago']), data_br((string) $p['data']), trim((string) ($p['forma'] ?? ''))]);
 
-    return implode("\n\n", [
-        'Olá' . ($nome !== '' ? ", {$nome}" : '') . '! Tudo bem?',
-        "Recebemos o pagamento da parcela {$p['numero']}/{$p['total']}{$doContrato}. Ela está quitada.",
-        implode("\n", $dados),
-        'Guarde esta mensagem como seu recibo. Obrigado!',
-    ]);
+    return saudacao_cobranca($p['nome'] ?? '') . " Recebemos o pagamento da parcela {$p['numero']}/{$p['total']}{$comEmpresa}.\n"
+        . implode(' · ', $dados) . "\n\nO recibo vai em PDF aqui. Obrigado!";
 }
 
 /** Resumo de todas as parcelas vencidas de um cliente, com link de pagamento de cada uma. */
 function mensagem_cobranca_cliente(string $nomeCliente, string $empresa, array $parcelas): string
 {
-    $nome = primeiro_nome($nomeCliente);
     $total = array_sum(array_map(static fn($p) => (float) $p['valor_atual'], $parcelas));
     $linhas = [];
     foreach ($parcelas as $p) {
-        $linha = "• Parcela {$p['numero']}/{$p['total']} — venceu em " . data_br($p['vencimento']) . ': ' . moeda_br((float) $p['valor_atual']);
+        $linha = "• {$p['numero']}/{$p['total']}, venceu " . data_curta_br($p['vencimento']) . ': ' . moeda_br((float) $p['valor_atual']);
         if (!empty($p['link'])) {
-            $linha .= "\n  Pagar pelo Pix: {$p['link']}";
+            $linha .= "\n  {$p['link']}";
         }
         $linhas[] = $linha;
     }
-    $doContrato = trim($empresa) !== '' ? " com a {$empresa}" : '';
+    $comEmpresa = trim($empresa) !== '' ? " com a {$empresa}" : '';
+    $temLink = (bool) array_filter(array_column($parcelas, 'link'));
+    $original = array_sum(array_map(static fn($p) => (float) ($p['valor_original'] ?? $p['valor_atual']), $parcelas));
 
     return implode("\n\n", [
-        'Olá' . ($nome !== '' ? ", {$nome}" : '') . '! Tudo bem?',
-        "Identificamos parcelas em aberto do seu contrato{$doContrato}:",
+        saudacao_cobranca($nomeCliente) . " Você tem parcelas em aberto{$comEmpresa}:",
         implode("\n", $linhas),
-        'Total atualizado até hoje (com multa e juros): ' . moeda_br($total) . '.',
-        'Cada link abre o Pix da parcela com QR Code e código copia e cola.',
-        'Se já pagou, por favor desconsidere esta mensagem.',
+        'Total hoje: ' . moeda_br($total) . ($total > $original + 0.009 ? ' (com multa e juros)' : '') . '.' . ($temLink ? ' Cada link abre o Pix da parcela.' : ''),
     ]);
 }
 

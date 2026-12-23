@@ -119,7 +119,7 @@ function cobranca_planejar_avisos(array $venceHoje, array $vencidas, bool $autom
         }
         $parcelas = array_map(static fn($l) => [
             'numero' => $l['numero_parcela'], 'total' => $l['total_parcelas'], 'vencimento' => $l['data_vencimento'],
-            'valor_atual' => $l['valor_atual'], 'link' => $link((int) $l['id']),
+            'valor_original' => $l['valor_original'], 'valor_atual' => $l['valor_atual'], 'link' => $link((int) $l['id']),
         ], $g['linhas']);
         $plano[] = ['tipo' => 'atraso', 'telefone' => $tel, 'ids' => array_map('intval', array_column($g['linhas'], 'id')),
             'mensagem' => mensagem_cobranca_cliente((string) $g['linhas'][0]['devedor_nome'], $empresa, $parcelas)];

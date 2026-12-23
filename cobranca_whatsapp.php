@@ -84,7 +84,7 @@ if ($sacadoId > 0) {
     }
     $parcelas = array_map(static fn($l) => [
         'numero' => $l['numero_parcela'], 'total' => $l['total_parcelas'], 'vencimento' => $l['data_vencimento'],
-        'valor_atual' => $l['valor_atual'], 'link' => pix_link_publico((int) $l['id']),
+        'valor_original' => $l['valor_original'], 'valor_atual' => $l['valor_atual'], 'link' => pix_link_publico((int) $l['id']),
     ], $linhas);
     $mensagem = mensagem_cobranca_cliente((string) $linhas[0]['devedor_nome'], nome_empresa_config(), $parcelas);
     cobranca_enviar($pdo, array_column($linhas, 'id'), $telefone, $mensagem, (string) $linhas[0]['devedor_nome']);
