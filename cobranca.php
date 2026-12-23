@@ -8,6 +8,7 @@ require_once 'cobranca_dados.php';
 require_once 'cobranca_mensagens.php';
 require_once 'whatsapp_helpers.php';
 require_once 'cobranca_botoes.php';
+require_once 'pix_cobranca.php'; // pix_link_publico
 
 $abas = [
     'clientes' => ['icone' => 'bi-people-fill', 'titulo' => 'Por cliente'],
@@ -225,6 +226,7 @@ require_once 'head.php';
                                         <td class="text-md-end"><strong><?php echo moeda_br($l['valor_atual']); ?></strong></td>
                                         <td class="text-md-end"><div class="cb-acoes">
                                             <?php echo botao_whatsapp('recebivel_id', (int) $l['id'], $l['telefone_cobranca'], 'Cobrar com Pix', (int) $l['sacado_id']); ?>
+                                            <?php echo botao_copiar_link_pix(pix_link_publico((int) $l['id']), 'Link Pix'); ?>
                                             <?php echo botao_perda_parcela($l); ?>
                                         </div></td>
                                     </tr>
@@ -296,6 +298,7 @@ require_once 'head.php';
                         <td data-label="Última cobrança" class="ultima-cobranca"><?php echo cobranca_quando($l['ultima_cobranca']); ?></td>
                         <td class="cb-acoes-td"><div class="cb-acoes">
                             <?php echo botao_whatsapp('recebivel_id', (int) $l['id'], $l['telefone_cobranca'], 'Cobrar com Pix', (int) $l['sacado_id']); ?>
+                                            <?php echo botao_copiar_link_pix(pix_link_publico((int) $l['id']), 'Link Pix'); ?>
                             <?php echo botao_perda_parcela($l); ?>
                         </div></td>
                     </tr>

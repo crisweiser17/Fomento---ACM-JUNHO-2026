@@ -16,3 +16,15 @@ function botao_whatsapp(string $campo, int $id, ?string $telefone, string $rotul
         . '<button type="submit" class="btn btn-sm btn-success" data-no-loading><i class="bi bi-whatsapp"></i> ' . htmlspecialchars($rotulo) . '</button>'
         . '</form>';
 }
+
+/** Botão que copia o link público de pagamento (pix_link_publico); '' se não há link. Clique tratado no app.js. */
+function botao_copiar_link_pix(string $link, string $rotulo = 'Copiar link Pix', string $classe = 'btn btn-sm btn-outline-primary'): string
+{
+    if ($link === '') {
+        return '';
+    }
+    $texto = $rotulo === '' ? '' : ' ' . htmlspecialchars($rotulo);
+    return '<button type="button" class="' . $classe . '" data-copiar-link="' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '"'
+        . ' title="Copiar o link de pagamento para mandar ao cliente" aria-label="Copiar link de pagamento Pix">'
+        . '<i class="bi bi-link-45deg"></i>' . $texto . '</button>';
+}

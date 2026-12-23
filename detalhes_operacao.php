@@ -12,6 +12,8 @@ require_once 'funcoes_calculo_central.php'; // Funções de cálculo centralizad
 require_once 'funcoes_perda.php';
 require_once 'recebiveis_dados.php'; // recebiveis_baixa_texto
 require_once 'csrf.php'; // csrf_field (desfazer pagamento parcial)
+require_once 'cobranca_botoes.php'; // botao_copiar_link_pix
+require_once 'pix_cobranca.php'; // pix_link_publico, pix_status_cobravel
 
 // --- Constantes e Funções de Formatação e IOF ---
 define('IOF_ADICIONAL_RATE', 0.0038);
@@ -1031,6 +1033,7 @@ require_once 'head.php';
                                     </td>
                                     <td class="text-center status-cell"><?php echo formatHtmlStatus($r['status'], $r['data_recebimento'] ?? null, $saldo_aberto, $operacao_compensadora); ?></td>
                                     <td class="text-center actions-cell">
+                                        <?php if (pix_status_cobravel((string) $r['status'])) echo botao_copiar_link_pix(pix_link_publico((int) $r['id']), '', 'btn btn-primary action-btn'); ?>
                                         <?php 
                                         $btn_data_attrs = 'data-id="' . $r['id'] . '" data-status="Recebido" data-valor-original="' . $saldo_parcela . '" data-valor-corrigido="' . $valor_exibicao . '"'; 
                                         if ($r['status'] === 'Em Aberto'): ?>

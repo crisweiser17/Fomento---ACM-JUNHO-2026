@@ -6,6 +6,8 @@
  * 2. Estado de loading: forms/botões marcados ganham spinner ao enviar.
  * 3. Toasts: API global window.appToast(msg, type) + leitura de
  *    ?status=...&msg=... na URL para feedback pós-redirect.
+ * 4. Copiar link: botão com [data-copiar-link] copia o valor para a
+ *    área de transferência (ex.: link de pagamento Pix).
  *
  * Depende do Bootstrap bundle (Modal/Toast) já carregado.
  * ========================================================== */
@@ -191,6 +193,38 @@
         window.history.replaceState({}, '', newUrl);
     }
 
+    /* ---------- Copiar link ---------- */
+    function copiarTexto(texto) {
+        if (navigator.clipboard && window.isSecureContext) {
+            return navigator.clipboard.writeText(texto);
+        }
+        // Fallback para http (dev) ou navegador antigo.
+        const ta = document.createElement('textarea');
+        ta.value = texto;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok ? Promise.resolve() : Promise.reject(new Error('copy falhou'));
+    }
+
+    function setupCopiarLink() {
+        document.addEventListener('click', function (ev) {
+            const btn = ev.target.closest('[data-copiar-link]');
+            if (!btn) return;
+            ev.preventDefault();
+            const link = btn.getAttribute('data-copiar-link');
+            copiarTexto(link).then(function () {
+                makeToast('Link de pagamento copiado. Cole na conversa com o cliente.', 'success');
+            }).catch(function () {
+                window.prompt('Não deu para copiar sozinho. Copie o link abaixo:', link);
+            });
+        });
+    }
+
     // API pública
     window.appToast = makeToast;
 
@@ -200,6 +234,7 @@
         setupConfirm();
         setupLoading();
         readStatusFromUrl();
+        setupCopiarLink();
     }
 
     if (document.readyState === 'loading') {
