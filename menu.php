@@ -11,177 +11,85 @@ $menuAppName = $menuAppConfig['app_name'] ?? 'FACTOR';
 require_once __DIR__ . '/versao.php';
 $menuAppVersion = APP_VERSION;
 
-// Detecta qual página está sendo exibida
-$currentPage = basename($_SERVER['PHP_SELF']);
+require_once __DIR__ . '/menu_dados.php';
 
-// Define os links do menu, usando uma estrutura para dropdown
-// Adicionados ícones (Bootstrap Icons) como parte do label para simplicidade
-$menuItems = [
-    // Link simples para a Home (hub do sistema)
-    'home.php' => '<i class="bi bi-house-door me-1"></i> Início',
-    // Estrutura para o dropdown de Leads (Esteira de Venda e Novo Lead)
-    'leads_dropdown' => [
-        'label' => 'Leads',
-        'icon' => 'bi-funnel-fill',
-        'pages' => [
-            'listar_leads.php',
-            'kanban_leads.php',
-            'form_lead.php',
-            'salvar_lead.php',
-            'excluir_lead.php',
-            'arquivar_lead.php',
-            'converter_lead.php',
-            'atualizar_estagio_lead.php'
-        ],
-        'items' => [
-            'kanban_leads.php' => '<i class="bi bi-kanban"></i> Esteira de Venda',
-            'form_lead.php'    => '<i class="bi bi-plus-circle"></i> Novo Lead'
-        ]
-    ],
-    // Estrutura para o dropdown de Operações (inclui Nova Simulação, Operações e Recebíveis)
-    'operacoes_dropdown' => [
-        'label' => 'Operações',
-        'icon' => 'bi-journal-text',
-        'pages' => [
-            'simulacao.php',
-            'calcular_desconto.php',
-            'form_operacao.php',
-            'listar_operacoes.php',
-            'detalhes_operacao.php',
-            'listar_recebiveis.php',
-            'cobranca.php'
-        ],
-        'items' => [
-            'simulacao.php' => '<i class="bi bi-calculator"></i> Nova Simulação',
-            'listar_operacoes.php' => '<i class="bi bi-list-ul"></i> Gerenciar Operações',
-            'listar_recebiveis.php' => '<i class="bi bi-list-check"></i> Gerenciar Recebíveis',
-            'cobranca.php' => '<i class="bi bi-bell"></i> Cobrança (inadimplentes)'
-        ]
-    ],
-    // Estrutura para o dropdown de Clientes (Novo Cliente e Listar Clientes)
-    'clientes_dropdown' => [
-        'label' => 'Clientes',
-        'icon' => 'bi-people-fill',
-        'pages' => [
-            'listar_clientes.php',
-            'form_cliente.php',
-            'visualizar_cliente.php',
-            'salvar_cliente.php',
-            'excluir_cliente.php'
-        ],
-        'items' => [
-            'form_cliente.php'    => '<i class="bi bi-person-plus"></i> Novo Cliente',
-            'listar_clientes.php' => '<i class="bi bi-people"></i> Listar Clientes'
-        ]
-    ],
-    // Estrutura para o dropdown de Relatórios
-    'relatorio_dropdown' => [
-        'label' => 'Relatórios',
-        'icon' => 'bi-graph-up',
-        'pages' => [
-            'dashboard_financeiro.php',
-            'fechamento.php',
-            'relatorio_visitas.php'
-        ],
-        'items' => [
-            'dashboard_financeiro.php' => '<i class="bi bi-graph-up"></i> Relatório Geral Financeiro',
-            'fechamento.php' => '<i class="bi bi-wallet2"></i> Fechamento Mensal',
-            'relatorio_visitas.php' => '<i class="bi bi-bar-chart-line-fill"></i> Visitas por Usuário'
-        ]
-    ],
-    // Estrutura para o dropdown de Configurações
-    'config_dropdown' => [
-        'label' => 'Configurações',
-        'icon' => 'bi-gear-fill',
-        'pages' => [
-            'config.php',
-            'config_whatsapp.php',
-            'listar_usuarios.php',
-            'form_usuario.php'
-        ],
-        'items' => [
-            'config.php' => '<i class="bi bi-gear-fill"></i> Configurações Gerais',
-            'config_whatsapp.php' => '<i class="bi bi-whatsapp"></i> Linha do WhatsApp',
-            'listar_usuarios.php' => '<i class="bi bi-people-fill"></i> Gerenciar Usuários'
-        ]
-    ]
+// Prefixo $menu em tudo: este arquivo roda no escopo da página e não pode sobrescrever variáveis dela.
+$menuAceso = menu_grupo_aceso(basename($_SERVER['PHP_SELF']));
+if (!isset($pdo)) {
+    require_once __DIR__ . '/db_connection.php'; // telas que não usam banco (manual, relatórios via API)
+}
+$menuAtrasadas = menu_contar_atrasadas($pdo);
+$menuUsuario = htmlspecialchars(menu_usuario_nome($_SESSION['user_email'] ?? null));
+
+// Links diretos, na ordem de uso (a lateral "Ir para" da Início segue a mesma ordem).
+$menuLinks = [
+    'cobranca'   => ['cobranca.php', 'bi-bell', 'Cobrança'],
+    'recebiveis' => ['listar_recebiveis.php', 'bi-list-check', 'Recebíveis'],
+    'operacoes'  => ['listar_operacoes.php', 'bi-journal-text', 'Operações'],
+    'clientes'   => ['listar_clientes.php', 'bi-people', 'Clientes'],
+    'leads'      => ['kanban_leads.php', 'bi-kanban', 'Leads'],
 ];
+$menuBadge = $menuAtrasadas
+    ? '<span class="badge rounded-pill text-bg-danger ms-1" title="' . $menuAtrasadas . ' parcelas atrasadas">' . $menuAtrasadas
+      . '<span class="visually-hidden"> parcelas atrasadas</span></span>'
+    : '';
+$menuAtivo = static fn(string $grupo): string => $menuAceso === $grupo ? ' active fw-bold' : '';
 ?>
 <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
   <div class="container-fluid px-3 px-md-4 app-shell-width">
-    <a class="navbar-brand" href="home.php">
+    <a class="navbar-brand" href="home.php" title="Início">
         <i class="bi bi-cash-coin me-2"></i><?php echo htmlspecialchars($menuAppName); ?>
     </a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar" aria-controls="mainNavbar" aria-expanded="false" aria-label="Toggle navigation">
+    <?php if ($menuBadge): ?>
+    <a class="btn btn-sm btn-outline-light d-lg-none ms-auto me-2" href="cobranca.php" aria-label="Cobrança"><i class="bi bi-bell"></i><?php echo $menuBadge; ?></a>
+    <?php endif; ?>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar" aria-controls="mainNavbar" aria-expanded="false" aria-label="Abrir menu">
       <span class="navbar-toggler-icon"></span>
     </button>
     <div class="collapse navbar-collapse" id="mainNavbar">
-      <ul class="navbar-nav ms-auto mb-2 mb-lg-0">
-        <?php
-        foreach ($menuItems as $keyOrUrl => $item):
-            // Verifica se é um item de dropdown
-            if (is_array($item) && isset($item['items'])) {
-                $dropdownLabel = $item['label'];
-                $dropdownIcon = $item['icon'] ?? '';
-                $dropdownPages = $item['pages'] ?? [];
-                $dropdownSubItems = $item['items'];
-
-                // Verifica se alguma das páginas filhas ou a página principal do dropdown está ativa
-                // in_array, não foreach ($dropdownPages as $page): o $page do loop apagava a paginação das telas.
-                $isDropdownActive = in_array($currentPage, $dropdownPages, true);
-                // Adicional: Se o $keyOrUrl for uma página e estiver ativa, ativa o dropdown (caso exista um link principal)
-                if (!$isDropdownActive && !is_numeric($keyOrUrl) && $currentPage == $keyOrUrl) {
-                    $isDropdownActive = true;
-                }
-
-                $activeClass = $isDropdownActive ? 'active fw-bold' : '';
-        ?>
-                <li class="nav-item dropdown">
-                    <a class="nav-link dropdown-toggle <?php echo $activeClass; ?>" href="#" id="navbarDropdown_<?php echo $keyOrUrl; ?>" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                        <?php if ($dropdownIcon): ?><i class="bi <?php echo $dropdownIcon; ?> me-1"></i><?php endif; ?>
-                        <?php echo $dropdownLabel; ?>
-                    </a>
-                    <ul class="dropdown-menu dropdown-menu-dark" aria-labelledby="navbarDropdown_<?php echo $keyOrUrl; ?>">
-                        <?php foreach ($dropdownSubItems as $url => $label):
-                                if ($label === '---'): ?>
-                                    <li><hr class="dropdown-divider"></li>
-                        <?php   else:
-                                    $childActiveClass = ($currentPage == $url) ? 'active' : '';
-                        ?>
-                                <li><a class="dropdown-item <?php echo $childActiveClass; ?>" href="<?php echo $url; ?>"><?php echo $label; ?></a></li>
-                        <?php   endif;
-                                endforeach; ?>
-
-                    </ul>
-                </li>
-        <?php
-            } else { // É um link simples
-                $url = $keyOrUrl;
-                $label = $item;
-                $isActive = ($currentPage == $url);
-
-                // Ativa o item "Configurações" quando em config.php
-                if ($url == 'config.php' && $currentPage == 'config.php') { //
-                    $isActive = true; //
-                }
-
-                $activeClass = $isActive ? 'active fw-bold' : '';
-                $ariaCurrent = $isActive ? 'aria-current="page"' : '';
-        ?>
-                <li class="nav-item">
-                    <a class="nav-link <?php echo $activeClass; ?>" <?php echo $ariaCurrent; ?> href="<?php echo $url; ?>">
-                        <?php echo $label; ?>
-                    </a>
-                </li>
-
-        <?php
-            } // Fim do if/else
-        endforeach; // Fim do loop principal
-        ?>
+      <ul class="navbar-nav nav-main me-auto mb-2 mb-lg-0 ms-lg-3">
+        <?php foreach ($menuLinks as $menuGrupo => [$menuUrl, $menuIcone, $menuLabel]): ?>
         <li class="nav-item">
-            <a class="nav-link" href="logout.php"><i class="bi bi-box-arrow-right"></i> Sair</a>
+          <a class="nav-link<?php echo $menuAtivo($menuGrupo); ?>" href="<?php echo $menuUrl; ?>"<?php echo $menuAceso === $menuGrupo ? ' aria-current="page"' : ''; ?>>
+            <i class="bi <?php echo $menuIcone; ?> me-1"></i><?php echo $menuLabel; ?><?php echo $menuGrupo === 'cobranca' ? $menuBadge : ''; ?>
+          </a>
+        </li>
+        <?php endforeach; ?>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle<?php echo $menuAtivo('relatorios'); ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+            <i class="bi bi-graph-up me-1"></i>Relatórios
+          </a>
+          <ul class="dropdown-menu dropdown-menu-dark">
+            <li><a class="dropdown-item" href="dashboard_financeiro.php">Relatório geral</a></li>
+            <li><a class="dropdown-item" href="fechamento.php">Fechamento mensal</a></li>
+          </ul>
         </li>
       </ul>
+      <div class="d-flex flex-column flex-lg-row align-items-lg-center gap-2 pb-2 pb-lg-0">
+        <a class="btn btn-primary btn-sm" href="simulacao.php"><i class="bi bi-calculator me-1"></i>Nova simulação</a>
+        <ul class="navbar-nav">
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle<?php echo $menuAtivo('sistema'); ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Configurações">
+              <i class="bi bi-gear-fill"></i><span class="d-lg-none ms-1">Configurações</span>
+            </a>
+            <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-lg-end">
+              <li><a class="dropdown-item" href="config.php"><i class="bi bi-sliders me-2"></i>Configurações gerais</a></li>
+              <li><a class="dropdown-item" href="config_whatsapp.php"><i class="bi bi-whatsapp me-2"></i>Linha do WhatsApp</a></li>
+              <li><a class="dropdown-item" href="listar_usuarios.php"><i class="bi bi-person-gear me-2"></i>Usuários</a></li>
+            </ul>
+          </li>
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle<?php echo $menuAtivo('conta'); ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Conta de <?php echo $menuUsuario; ?>">
+              <i class="bi bi-person-circle me-1"></i><span class="menu-user-name"><?php echo $menuUsuario; ?></span>
+            </a>
+            <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-lg-end">
+              <li><a class="dropdown-item" href="manual.php"><i class="bi bi-book me-2"></i>Manual do sistema</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item" href="logout.php"><i class="bi bi-box-arrow-right me-2"></i>Sair</a></li>
+            </ul>
+          </li>
+        </ul>
+      </div>
     </div>
   </div>
 </nav>

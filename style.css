@@ -21,6 +21,16 @@ body {
     margin-bottom: 0;
 }
 
+/* Menu do topo numa linha só: entre 992 e 1279px os links perdem o ícone e o nome do usuário some
+   (fica o ícone); nome longo corta com reticências. Medido com contador de 3 dígitos. */
+.navbar .nav-link, .navbar .btn { white-space: nowrap; }
+.navbar .menu-user-name { display: inline-block; max-width: 110px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+@media (min-width: 992px) and (max-width: 1279.98px) {
+    .navbar .nav-main .nav-link > .bi { display: none; }
+    .navbar .nav-main .nav-link { padding-left: .4rem; padding-right: .4rem; }
+    .navbar .menu-user-name { display: none; }
+}
+
 #titulosTable th, #titulosTable td {
     vertical-align: middle;
     text-align: center;

@@ -56,9 +56,10 @@ function homeCliente(int $id, ?string $nome): string
 }
 
 $atalhos = [
-    ['url' => 'listar_operacoes.php',  'icon' => 'bi-list-ul',     'label' => 'Operações'],
-    ['url' => 'listar_recebiveis.php', 'icon' => 'bi-list-check',  'label' => 'Recebíveis'],
+    // mesma ordem do menu do topo
     ['url' => 'cobranca.php',          'icon' => 'bi-bell',        'label' => 'Cobrança',        'n' => $atrasado['qtd'], 'tom' => 'danger'],
+    ['url' => 'listar_recebiveis.php', 'icon' => 'bi-list-check',  'label' => 'Recebíveis'],
+    ['url' => 'listar_operacoes.php',  'icon' => 'bi-journal-text', 'label' => 'Operações'],
     ['url' => 'form_cliente.php',      'icon' => 'bi-person-plus', 'label' => 'Novo cliente'],
     ['url' => 'kanban_leads.php',      'icon' => 'bi-kanban',      'label' => 'Esteira de venda', 'n' => $leadsAtivos, 'tom' => 'neutro'],
     ['url' => 'dashboard_financeiro.php', 'icon' => 'bi-graph-up', 'label' => 'Relatórios'],
