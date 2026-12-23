@@ -475,3 +475,43 @@ function recebiveis_link_reprogramar(int $id, string $vencimento, float $valor, 
         . '" data-vencimento="' . htmlspecialchars(substr($vencimento, 0, 10)) . '" data-valor="' . $valor . '" data-corrigido="' . $corrigido
         . '" data-descricao="' . htmlspecialchars($descricao) . '">' . $conteudo . '</a>';
 }
+
+// Tipo do recebível na tela: [nome, plural, ícone bootstrap-icons]. Chaves = enum recebiveis.tipo_recebivel.
+const TIPOS_RECEBIVEL_UI = [
+    'parcela_emprestimo' => ['Parcela de empréstimo', 'parcelas de empréstimo', 'bi-cash-coin'],
+    'duplicata' => ['Duplicata', 'duplicatas', 'bi-file-earmark-text'],
+    'cheque' => ['Cheque', 'cheques', 'bi-card-heading'],
+    'nota_promissoria' => ['Nota promissória', 'notas promissórias', 'bi-pen'],
+    'boleto' => ['Boleto', 'boletos', 'bi-upc'],
+    'fatura' => ['Fatura', 'faturas', 'bi-receipt'],
+    'nota_fiscal' => ['Nota fiscal', 'notas fiscais', 'bi-file-earmark-ruled'],
+    'outros' => ['Outros', 'outros', 'bi-three-dots'],
+];
+
+function tipo_recebivel_ui(?string $tipo): array
+{
+    return TIPOS_RECEBIVEL_UI[(string) $tipo] ?? TIPOS_RECEBIVEL_UI['outros'];
+}
+
+/** "5 faturas", "2 cheques · 1 duplicata": um item por tipo, o mais frequente primeiro. */
+function recebiveis_resumo_tipos(array $tipos): array
+{
+    $contagem = array_count_values(array_map(fn($t) => isset(TIPOS_RECEBIVEL_UI[(string) $t]) ? (string) $t : 'outros', $tipos));
+    arsort($contagem);
+    $out = [];
+    foreach ($contagem as $tipo => $qtd) {
+        [$rotulo, $plural, $icone] = TIPOS_RECEBIVEL_UI[$tipo];
+        $out[] = ['tipo' => $tipo, 'texto' => $qtd . ' ' . ($qtd === 1 ? mb_strtolower($rotulo) : $plural), 'icone' => $icone, 'rotulo' => $rotulo];
+    }
+    return $out;
+}
+
+/** O sacado quando todas as parcelas são do mesmo devedor (aí a coluna Sacado só repetiria); senão null. */
+function recebiveis_sacado_unico(array $linhas): ?array
+{
+    $ids = array_unique(array_map(fn($l) => (int) ($l['sacado_id'] ?? 0), $linhas));
+    if (count($ids) !== 1 || reset($ids) === 0) {
+        return null;
+    }
+    return ['id' => reset($ids), 'nome' => (string) $linhas[0]['sacado_nome']];
+}

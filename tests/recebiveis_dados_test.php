@@ -138,3 +138,17 @@ confere('quitação sem valor com parciais = contrato', 870.0, recebiveis_total_
 confere('saldo da parcela aberta', 670.0, recebiveis_saldo(['status' => 'Em Aberto', 'valor_original' => '870.00', 'valor_pago_parcial' => '200.00']));
 confere('saldo de parcela recebida = contrato', 870.0, recebiveis_saldo(['status' => 'Recebido', 'valor_original' => '870.00', 'valor_pago_parcial' => '200.00']));
 confere('saldo usa status_real quando vem', 670.0, recebiveis_saldo(['status' => 'X', 'status_real' => 'Problema', 'valor_original' => 870, 'valor_pago_parcial' => 200]));
+
+// Tipo do recebível: nome em português + ícone, resumo para o topo da tabela
+confere('tipo: fatura com nome e ícone', ['Fatura', 'faturas', 'bi-receipt'], tipo_recebivel_ui('fatura'));
+confere('tipo: desconhecido vira Outros', 'Outros', tipo_recebivel_ui('xyz')[0]);
+confere('tipo: vazio vira Outros', 'Outros', tipo_recebivel_ui(null)[0]);
+confere('resumo: 5 faturas', [['tipo' => 'fatura', 'texto' => '5 faturas', 'icone' => 'bi-receipt', 'rotulo' => 'Fatura']],
+    recebiveis_resumo_tipos(array_fill(0, 5, 'fatura')));
+confere('resumo: singular e mais frequente primeiro', ['2 cheques', '1 duplicata'],
+    array_column(recebiveis_resumo_tipos(['duplicata', 'cheque', 'cheque']), 'texto'));
+confere('resumo: plural irregular', '2 notas promissórias', recebiveis_resumo_tipos(['nota_promissoria', 'nota_promissoria'])[0]['texto']);
+confere('sacado único devolve id e nome', ['id' => 9, 'nome' => 'LA SOARES'],
+    recebiveis_sacado_unico([['sacado_id' => 9, 'sacado_nome' => 'LA SOARES'], ['sacado_id' => '9', 'sacado_nome' => 'LA SOARES']]));
+confere('sacados diferentes: null', null, recebiveis_sacado_unico([['sacado_id' => 9, 'sacado_nome' => 'A'], ['sacado_id' => 10, 'sacado_nome' => 'B']]));
+confere('sem sacado: null', null, recebiveis_sacado_unico([['sacado_id' => null, 'sacado_nome' => null]]));

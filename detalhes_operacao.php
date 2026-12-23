@@ -428,7 +428,9 @@ $headExtra = <<<'HTML'
         .chart-wrapper canvas { max-width: 100%; max-height: 100%; }
         /* .action-btn agora vem do theme.css (tons suaves, igual à listagem) */
         /* Ações grudada à direita: em tela estreita a tabela rola, mas os botões ficam à vista */
-        .table-responsive .actions-cell, .table-responsive .actions-th { position: sticky; right: 0; z-index: 1; background-color: var(--bs-table-bg); box-shadow: inset 1px 0 0 var(--bs-border-color), inset 0 0 0 9999px var(--bs-table-bg-state, var(--bs-table-bg-type, var(--bs-table-accent-bg))); }
+        @media (min-width: 768px) { /* no celular ela cobriria metade da tabela */
+            .table-responsive .actions-cell, .table-responsive .actions-th { position: sticky; right: 0; z-index: 1; background-color: var(--bs-table-bg); box-shadow: inset 1px 0 0 var(--bs-border-color), inset 0 0 0 9999px var(--bs-table-bg-state, var(--bs-table-bg-type, var(--bs-table-accent-bg))); }
+        }
 
         /* Tooltip customizado */
         .tooltip-wrapper { position: relative; display: inline-block; }
@@ -827,10 +829,23 @@ require_once 'head.php';
             </div>
 
             <div class="section-card s-recb">
-                <div class="section-head">
+                <div class="section-head flex-wrap">
                     <span class="step-num">2</span>
                     <h5 class="mb-0">Recebíveis da Operação</h5>
                     <span class="head-meta"><?php echo count($recebiveis_para_exibir ?? []); ?> título<?php echo count($recebiveis_para_exibir ?? []) === 1 ? '' : 's'; ?></span>
+                    <?php
+                    // Tipo e sacado se repetem em toda linha na prática: mostrados uma vez aqui, sem coluna.
+                    $resumoTipos = recebiveis_resumo_tipos(array_column($recebiveis_para_exibir ?? [], 'tipo_recebivel'));
+                    $tiposMistos = count($resumoTipos) > 1;
+                    $sacadoUnico = $isEmprestimo ? null : recebiveis_sacado_unico($recebiveis_para_exibir ?? []);
+                    $mostrarSacado = !$isEmprestimo && !$sacadoUnico;
+                    ?>
+                    <?php if (!$isEmprestimo): foreach ($resumoTipos as $rt): ?>
+                        <span class="pill-tipo antecip"><i class="bi <?php echo $rt['icone']; ?>"></i> <?php echo htmlspecialchars($rt['texto']); ?></span>
+                    <?php endforeach; endif; ?>
+                    <?php if ($sacadoUnico): ?>
+                        <span class="head-meta">Sacado: <a href="visualizar_cliente.php?id=<?php echo $sacadoUnico['id']; ?>" class="fw-semibold"><?php echo htmlspecialchars($sacadoUnico['nome']); ?></a></span>
+                    <?php endif; ?>
                 </div>
                 <div class="section-body p-0">
             <?php if (isset($error_message_recebiveis)): ?>
@@ -845,9 +860,8 @@ require_once 'head.php';
                                 <th class="text-center">ID</th>
                                 <th class="text-center">Parcela</th>
                                 <th class="text-center">Vencimento</th>
-                                <?php if (!$isEmprestimo): /* empréstimo: mesmo devedor e mesmo tipo em toda linha */ ?>
+                                <?php if ($mostrarSacado): ?>
                                 <th class="text-center">Sacado (Devedor)</th>
-                                <th class="text-center">Tipo</th>
                                 <?php endif; ?>
                                 <th class="text-end">Valor Original</th>
                                 <th class="text-end">Capital Aplicado</th>
@@ -943,7 +957,7 @@ require_once 'head.php';
                                 ?>
                                 <tr id="recebivel-row-<?php echo $r['id']; ?>" class="<?php echo $rowClass; ?>">
                                     <td class="text-center"><?php echo htmlspecialchars($r['id']); ?></td>
-                                    <td class="text-center fw-semibold text-nowrap"><?php echo ($iParcela + 1) . '/' . $totalParcelas; ?></td>
+                                    <td class="text-center fw-semibold text-nowrap"><?php echo ($iParcela + 1) . '/' . $totalParcelas; ?><?php if ($tiposMistos): $tu = tipo_recebivel_ui($r['tipo_recebivel'] ?? null); ?> <i class="bi <?php echo $tu[2]; ?> text-muted" title="<?php echo htmlspecialchars($tu[0]); ?>" aria-label="<?php echo htmlspecialchars($tu[0]); ?>"></i><?php endif; ?></td>
                                     <td class="text-center">
                                         <div class="text-nowrap"><?php echo $reprog(formatHtmlDate($r['data_vencimento'])); ?></div>
                                         <?php
@@ -965,7 +979,7 @@ require_once 'head.php';
                                         }
                                         ?>
                                     </td>
-                                    <?php if (!$isEmprestimo): ?>
+                                    <?php if ($mostrarSacado): ?>
                                     <td class="text-center">
                                         <?php if ($r['sacado_id']): ?>
                                             <a href="visualizar_cliente.php?id=<?php echo $r['sacado_id']; ?>" title="Ver/Editar Sacado">
@@ -975,7 +989,6 @@ require_once 'head.php';
                                             <?php echo htmlspecialchars($r['sacado_nome'] ?? 'N/A'); ?>
                                         <?php endif; ?>
                                     </td>
-                                    <td class="text-center"><?php echo htmlspecialchars($r['tipo_recebivel'] ?? 'N/A'); ?></td>
                                     <?php endif; ?>
                                     <td class="text-end">
                                         <?php
@@ -1080,7 +1093,7 @@ require_once 'head.php';
                                 <td class="text-center">-</td>
                                 <td class="text-center">Abatimento</td>
                                 <td class="text-center">-</td>
-                                <?php if (!$isEmprestimo): ?><td class="text-center">-</td><td class="text-center">-</td><?php endif; ?>
+                                <?php if ($mostrarSacado): ?><td class="text-center">-</td><?php endif; ?>
                                 <td class="text-end"><?php echo formatHtmlCurrency($operacao['valor_total_compensacao']); ?></td>
                                 <td class="text-end"><?php echo formatHtmlCurrency(-$operacao['valor_total_compensacao']); ?></td>
                                 <td class="text-end"><?php echo formatHtmlCurrency(0); ?></td>
@@ -1092,7 +1105,7 @@ require_once 'head.php';
                         </tbody>
                          <tfoot class="table-group-divider">
                             <tr>
-                                <td colspan="<?php echo $isEmprestimo ? 3 : 5; ?>" class="text-end pe-3"><strong>Totais:</strong></td>
+                                <td colspan="<?php echo $mostrarSacado ? 4 : 3; ?>" class="text-end pe-3"><strong>Totais:</strong></td>
                                 <td class="text-end"><strong><?php echo formatHtmlCurrency($totalOriginalCalculado); ?></strong></td>
                                 <td class="text-end text-muted"><strong><?php echo formatHtmlCurrency($totalLiquidoPagoCalculado); ?></strong></td>
                                 <td class="text-end <?php echo $totalRecebidoCalculado > 0 ? 'text-success' : 'text-muted'; ?>"><strong><?php echo formatHtmlCurrency($totalRecebidoCalculado); ?></strong></td>
@@ -1592,7 +1605,7 @@ require_once 'head.php';
                                         <option value="">Geral (Operação)</option>
                                         <?php foreach ($recebiveis_para_exibir as $r): ?>
                                             <option value="<?php echo $r['id']; ?>">
-                                                Recebível #<?php echo $r['id']; ?> (<?php echo htmlspecialchars(ucfirst($r['tipo_recebivel'] ?? 'N/A')); ?>) - Venc: <?php echo formatHtmlDate($r['data_vencimento']); ?> - <?php echo formatHtmlCurrency($r['valor_original']); ?>
+                                                Recebível #<?php echo $r['id']; ?> (<?php echo htmlspecialchars(tipo_recebivel_ui($r['tipo_recebivel'] ?? null)[0]); ?>) - Venc: <?php echo formatHtmlDate($r['data_vencimento']); ?> - <?php echo formatHtmlCurrency($r['valor_original']); ?>
                                             </option>
                                         <?php endforeach; ?>
                                     </select>
