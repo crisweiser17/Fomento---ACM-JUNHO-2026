@@ -1,20 +1,20 @@
 <?php
 require_once 'auth_check.php';
 require_once 'db_connection.php';
+require_once 'csrf.php';
+require_once 'leads_dados.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    echo json_encode(['ok' => false, 'error' => 'Método não permitido']);
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_valido()) {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'error' => 'Sessão expirada, recarregue a página']);
     exit;
 }
 
 $leadId = isset($_POST['id']) ? (int)$_POST['id'] : 0;
 $novoEstagio = $_POST['estagio'] ?? '';
-$estagiosKanban = ['novo', 'visita_agendada', 'visita_feita', 'aprovado'];
-
-if ($leadId <= 0 || !in_array($novoEstagio, $estagiosKanban, true)) {
+if ($leadId <= 0 || !isset(LEAD_ESTAGIOS[$novoEstagio])) {
     http_response_code(400);
     echo json_encode(['ok' => false, 'error' => 'Parâmetros inválidos']);
     exit;

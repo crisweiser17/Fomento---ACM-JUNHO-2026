@@ -2,6 +2,7 @@
 // Home: o que fazer hoje. Atrasado (por devedor) → vence em 7 dias → atalhos. Dados: home_dados.php
 require_once 'db_connection.php';
 require_once 'home_dados.php';
+require_once 'leads_dados.php';
 require_once 'cobranca_botoes.php';
 
 $homeConfigPath = __DIR__ . '/config.json';
@@ -30,7 +31,7 @@ try {
 $leadsAtivos = null;
 try {
     $leadsAtivos = (int) $pdo->query(
-        "SELECT COUNT(*) FROM leads WHERE estagio IN ('novo','visita_agendada','visita_feita','aprovado')"
+        "SELECT COUNT(*) FROM leads WHERE estagio IN ('" . implode("','", array_keys(LEAD_ESTAGIOS)) . "')"
     )->fetchColumn();
 } catch (Throwable $e) {
     error_log('home.php leads: ' . $e->getMessage());

@@ -10,8 +10,8 @@ const MENU_PAGINAS = [
     'operacoes'  => ['listar_operacoes.php', 'detalhes_operacao.php', 'editar_operacao.php'],
     'clientes'   => ['listar_clientes.php', 'form_cliente.php', 'visualizar_cliente.php', 'salvar_cliente.php', 'excluir_cliente.php'],
     'leads'      => ['listar_leads.php', 'kanban_leads.php', 'form_lead.php', 'salvar_lead.php', 'excluir_lead.php',
-                     'arquivar_lead.php', 'converter_lead.php', 'atualizar_estagio_lead.php'],
-    'relatorios' => ['dashboard_financeiro.php', 'fechamento.php'],
+                     'arquivar_lead.php', 'converter_lead.php', 'atualizar_estagio_lead.php', 'lead_duplicado.php'],
+    'relatorios' => ['dashboard_financeiro.php', 'fechamento.php', 'relatorio_leads.php'],
     'sistema'    => ['config.php', 'config_whatsapp.php', 'listar_usuarios.php', 'form_usuario.php'],
     'conta'      => ['manual.php'],
 ];

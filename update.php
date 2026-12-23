@@ -261,6 +261,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
     $queries[] = "ALTER TABLE leads ADD COLUMN tipo_operacao ENUM('emprestimo','antecipacao') NULL DEFAULT NULL";
     $queries[] = "ALTER TABLE leads ADD COLUMN atendimento ENUM('digital','visita') NULL DEFAULT NULL";
 
+    // Prospecção (leads_dados.php): PF/PJ, canal, valor, próximo contato, visita como fato e estágios neutros.
+    // Tudo pode rodar de novo; os UPDATE preservam data_atualizacao (senão "Atualizado" vira hoje em todos).
+    $leads_columns = [
+        'tipo_pessoa' => "ENUM('FISICA','JURIDICA') NULL DEFAULT NULL",
+        'documento' => 'VARCHAR(14) NULL DEFAULT NULL',
+        'canal' => "VARCHAR(30) NULL DEFAULT NULL",
+        'indicado_por_cliente_id' => 'INT NULL DEFAULT NULL',
+        'canal_detalhe' => 'VARCHAR(120) NULL DEFAULT NULL',
+        'valor_pretendido' => 'DECIMAL(15,2) NULL DEFAULT NULL',
+        'prazo_meses' => 'SMALLINT NULL DEFAULT NULL',
+        'proximo_contato' => 'DATE NULL DEFAULT NULL',
+        'proximo_passo' => 'VARCHAR(160) NULL DEFAULT NULL',
+        'visita_realizada_em' => 'DATE NULL DEFAULT NULL',
+        'visita_por_id' => 'INT NULL DEFAULT NULL',
+        'motivo_perda_tipo' => 'VARCHAR(30) NULL DEFAULT NULL',
+    ];
+    foreach ($leads_columns as $column => $definition) {
+        $queries[] = "ALTER TABLE leads ADD COLUMN $column $definition";
+    }
+    $queries[] = "ALTER TABLE leads ADD INDEX idx_documento (documento)";
+    $queries[] = "ALTER TABLE leads ADD INDEX idx_proximo_contato (proximo_contato)";
+    $queries[] = "ALTER TABLE leads MODIFY COLUMN empresa VARCHAR(255) NULL DEFAULT NULL";
+    // Conjunto com os estágios antigos e novos (fica assim; o PHP valida o que entra).
+    $queries[] = "ALTER TABLE leads MODIFY COLUMN estagio
+        ENUM('novo','em_conversa','documentos','proposta','aprovado','perdido','convertido','visita_agendada','visita_feita')
+        NOT NULL DEFAULT 'novo'";
+    // Visita feita vira fato registrado (data do histórico; sem histórico, a data agendada).
+    $queries[] = "UPDATE leads l SET l.visita_realizada_em = COALESCE(
+            (SELECT DATE(MAX(h.data_evento)) FROM leads_historico h WHERE h.lead_id = l.id AND h.estagio_para = 'visita_feita'),
+            DATE(l.data_visita_agendada), DATE(l.data_atualizacao)),
+        l.data_atualizacao = l.data_atualizacao
+        WHERE l.estagio = 'visita_feita' AND l.visita_realizada_em IS NULL";
+    $queries[] = "UPDATE leads SET estagio = 'em_conversa', data_atualizacao = data_atualizacao
+        WHERE estagio IN ('visita_agendada','visita_feita')";
+    $queries[] = "UPDATE leads SET canal = 'prospeccao_ativa', data_atualizacao = data_atualizacao
+        WHERE origem = 'ativo' AND canal IS NULL";
+    $queries[] = "UPDATE leads SET tipo_pessoa = 'JURIDICA', data_atualizacao = data_atualizacao WHERE tipo_pessoa IS NULL";
+
     // Schema unificado: cedentes/sacados foram fundidas em `clientes`.
     $tables_to_update = ['clientes'];
     $columns_to_add = [

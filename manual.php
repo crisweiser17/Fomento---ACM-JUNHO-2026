@@ -125,12 +125,14 @@ require_once 'head.php';
                     <h2>Leads — esteira de vendas</h2>
                 </div>
                 <div class="section-body">
-                    <p class="manual-lead">Um <strong>lead</strong> é um cliente em potencial. Ele percorre as etapas: novo → visita agendada → visita feita → aprovado → convertido (ou perdido).</p>
+                    <p class="manual-lead">Um <strong>lead</strong> é um cliente em potencial, pessoa física ou empresa. Ele percorre as etapas: novo → em conversa → documentos/análise → proposta enviada → aprovado → virou cliente (ou perdido). As etapas servem tanto para o processo 100% digital quanto para o presencial.</p>
                     <ul>
-                        <li><strong>Esteira de Vendas (Kanban):</strong> quadro visual com colunas por etapa. Arraste o cartão de uma coluna para outra para avançar o lead. Cada cartão mostra empresa, contato e telefone (com link de WhatsApp).</li>
-                        <li><strong>Novo Lead / Editar:</strong> formulário com Empresa e Nome do contato (obrigatórios), telefone, origem (Ativo ou Receptivo), responsável, data da visita e observações.</li>
-                        <li><strong>Listar Leads:</strong> visão em tabela, com busca, ordenação, filtros (ativos, perdidos, convertidos, todos) e paginação.</li>
-                        <li><strong>Converter:</strong> um lead aprovado pode ser transformado em cliente; o sistema leva você ao cadastro para completar os dados (CNPJ, endereço, sócios).</li>
+                        <li><strong>Esteira:</strong> uma coluna por etapa, com quantos leads e quanto dinheiro há em cada uma. Arraste o cartão para mudar a etapa. No topo, a faixa <em>Para chamar hoje</em> lista quem tem retorno atrasado ou marcado para hoje.</li>
+                        <li><strong>Novo lead / Editar:</strong> quem é (pessoa física com CPF ou empresa com CNPJ), o que procura (empréstimo ou antecipação, valor e prazo), o andamento (etapa, responsável, próximo contato e o que fazer), de onde veio (WhatsApp, Instagram, Google, indicação de um cliente, parceiro, prospecção ativa) e a visita. Visita desligada = processo digital; ligada, registra a data agendada, a data em que foi feita e quem foi. Com CPF/CNPJ ou telefone, o sistema avisa se a pessoa já é cliente ou já foi lead.</li>
+                        <li><strong>Lista:</strong> tabela com busca (nome, telefone, CPF/CNPJ), filtros por etapa e por retorno atrasado, e ordenação pelo próximo contato.</li>
+                        <li><strong>Perdido:</strong> escolha o motivo numa lista fixa (parou de responder, taxa alta, sem garantia, reprovado, fechou com outro, desistiu ou outro) — assim o motivo entra no relatório.</li>
+                        <li><strong>Virar cliente:</strong> um lead aprovado vira cliente com o tipo de pessoa e o documento certos. Se o CPF/CNPJ já for de um cliente, o lead é ligado a ele em vez de duplicar.</li>
+                        <li><strong>Funil de leads</strong> (Relatórios): quantos viraram cliente, até onde os outros chegaram, conversão por canal, produto, digital × com visita e responsável, tempo até a 1ª operação e por que perdemos.</li>
                     </ul>
                 </div>
             </section>
