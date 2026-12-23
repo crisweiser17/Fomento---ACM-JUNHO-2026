@@ -31,3 +31,8 @@ try {
 }
 
 // A variável $pdo está agora disponível para ser usada nos scripts que incluírem este arquivo.
+
+// MySQL no mesmo fuso do PHP (Configurações > Fuso Horário do Sistema; padrão Brasília).
+// Sem isso, NOW() e CURRENT_TIMESTAMP seguem o servidor (UTC em produção) e o horário sai 3h adiantado.
+require_once __DIR__ . '/fuso_horario.php';
+$pdo->exec("SET time_zone = '" . date('P') . "'");
