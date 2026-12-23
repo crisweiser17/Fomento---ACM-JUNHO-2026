@@ -42,10 +42,10 @@ $resolvedTitle = $pageTitle !== null
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
     <?php endif; ?>
-    <link rel="stylesheet" href="theme.css">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="theme.css?v=<?php echo filemtime(__DIR__ . '/theme.css'); ?>">
+    <link rel="stylesheet" href="style.css?v=<?php echo filemtime(__DIR__ . '/style.css'); ?>">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
-    <script src="app.js" defer></script>
+    <script src="app.js?v=<?php echo filemtime(__DIR__ . '/app.js'); ?>" defer></script><?php /* ?v= : servidor manda max-age de 1 ano; muda a cada deploy */ ?>
     <?php echo $headExtra; ?>
 </head>
 <body class="<?php echo htmlspecialchars($bodyClass); ?>">
