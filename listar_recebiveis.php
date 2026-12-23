@@ -97,6 +97,8 @@ function urlRec(array $f, array $troca = []): string
 {
     $q = array_merge($f, ['page' => 1], $troca);
     $padrao = recebiveis_filtros(['aba' => $q['aba']]);
+    // o prazo padrão depende de busca/cliente/período (com eles, "Todas")
+    $padrao['prazo'] = recebiveis_filtros(array_intersect_key($q, array_flip(['aba', 'cliente_id', 'search', 'data_inicio', 'data_fim'])))['prazo'];
     $q = array_filter($q, static fn($v, $k) => $v !== '' && ($k === 'aba' || ($padrao[$k] ?? null) !== $v), ARRAY_FILTER_USE_BOTH);
     return 'listar_recebiveis.php' . ($q ? '?' . http_build_query($q) : '');
 }
@@ -213,7 +215,7 @@ $ABAS_TELA = [
     'todos'     => ['bi-list-ul', 'Todos'],
 ];
 $FAIXAS = ['atrasadas' => ['Atrasadas', 'bad'], 'hoje' => ['Vence hoje', 'warn'], 'semana' => ['Próximos 7 dias', 'warn'], 'depois' => ['Depois', '']];
-$PRAZOS = ['todos' => 'Todas', 'atrasadas' => 'Atrasadas', 'hoje' => 'Vence hoje', 'semana' => 'Próximos 7 dias', 'a_vencer' => 'Todas a vencer'];
+$PRAZOS = ['foco' => 'Atrasadas e próximos 7 dias', 'atrasadas' => 'Atrasadas', 'hoje' => 'Vence hoje', 'semana' => 'Próximos 7 dias', 'a_vencer' => 'Todas a vencer', 'todos' => 'Todas'];
 // Faixas só fazem sentido na ordem de vencimento crescente
 $comFaixas = $f['aba'] === 'receber' && $f['sort'] === 'data_vencimento' && $f['dir'] === 'asc';
 $exportQuery = http_build_query(array_diff_key($f, ['page' => 1, 'per_page' => 1, 'sort' => 1, 'dir' => 1]));
@@ -233,7 +235,10 @@ try {
 $clienteFiltroNome = $f['cliente_id'] > 0
     ? (string) (array_column($clientesFiltro, 'nome', 'id')[$f['cliente_id']] ?? 'Cliente #' . $f['cliente_id'])
     : '';
-$temFiltro = $f['cliente_id'] > 0 || $f['tipo'] !== '' || $f['search'] !== '' || $f['data_inicio'] !== '' || $f['data_fim'] !== '' || $f['prazo'] !== 'todos' || $f['situacao'] !== '';
+$recorta = $f['cliente_id'] > 0 || $f['tipo'] !== '' || $f['search'] !== '' || $f['data_inicio'] !== '' || $f['data_fim'] !== '' || $f['situacao'] !== '';
+$temFiltro = $recorta || $f['prazo'] !== recebiveis_filtros(['aba' => $f['aba']])['prazo'];
+// Total é da aba inteira só sem recorte (o padrão de "A receber" já recorta: atrasadas + 7 dias)
+$ondeTotal = $f['aba'] !== 'todos' && $f['prazo'] === 'todos' && !$recorta ? 'nesta aba' : 'nesta lista';
 
 $pageTitle = 'Recebíveis';
 require_once 'head.php';
@@ -341,7 +346,7 @@ require_once 'head.php';
 
         <nav class="pasta-abas" aria-label="Situação das parcelas">
             <?php foreach ($ABAS_TELA as $k => [$icone, $titulo]): ?>
-                <a class="pasta-aba <?php echo $f['aba'] === $k ? 'ativa' : ''; ?>" href="<?php echo htmlspecialchars(urlRec($f, ['aba' => $k, 'prazo' => 'todos', 'situacao' => '', 'sort' => 'data_vencimento', 'dir' => ''])); ?>" <?php echo $f['aba'] === $k ? 'aria-current="page"' : ''; ?>>
+                <a class="pasta-aba <?php echo $f['aba'] === $k ? 'ativa' : ''; ?>" href="<?php echo htmlspecialchars(urlRec($f, ['aba' => $k, 'prazo' => '', 'situacao' => '', 'sort' => 'data_vencimento', 'dir' => ''])); ?>" <?php echo $f['aba'] === $k ? 'aria-current="page"' : ''; ?>>
                     <i class="bi <?php echo $icone; ?>"></i>
                     <div>
                         <div class="t"><?php echo $titulo; ?></div>
@@ -393,7 +398,9 @@ require_once 'head.php';
                 <form class="filtro-linha" method="GET" action="listar_recebiveis.php">
                     <label class="rot" for="busca">Buscar</label>
                     <div class="busca-linha">
-                        <?php foreach (['aba', 'prazo', 'situacao', 'tipo', 'cliente_id', 'sort', 'dir', 'per_page'] as $k): ?>
+                        <?php foreach (['aba', 'prazo', 'situacao', 'tipo', 'cliente_id', 'sort', 'dir', 'per_page'] as $k):
+                            // prazo que veio do padrão não vai junto: a busca procura em todas
+                            if ($k === 'prazo' && !isset($_GET['prazo'])) continue; ?>
                             <input type="hidden" name="<?php echo $k; ?>" value="<?php echo htmlspecialchars((string) $f[$k]); ?>">
                         <?php endforeach; ?>
                         <input type="search" class="form-control form-control-sm" id="busca" name="search" value="<?php echo htmlspecialchars($f['search']); ?>" placeholder="Devedor, cedente, nº da operação ou valor">
@@ -414,7 +421,7 @@ require_once 'head.php';
             <div class="rec-totais">
                 <?php if ($f['aba'] === 'receber' || $f['aba'] === 'todos'): ?>
                     <div class="rec-total">
-                        <span class="tl">Falta receber <?php echo $f['aba'] === 'todos' ? 'nesta lista' : 'nesta aba'; ?></span>
+                        <span class="tl">Falta receber <?php echo $ondeTotal; ?></span>
                         <span class="tv"><?php echo brl($resumo['falta_atual']); ?></span>
                         <span class="tm">com juros de hoje · face <?php echo brl($resumo['falta_face']); ?></span>
                     </div>
@@ -431,21 +438,27 @@ require_once 'head.php';
                 <?php endif; ?>
                 <?php if ($f['aba'] === 'recebidos' || $f['aba'] === 'todos'): ?>
                     <div class="rec-total ok">
-                        <span class="tl">Já recebido <?php echo $f['aba'] === 'todos' ? 'nesta lista' : 'nesta aba'; ?></span>
+                        <span class="tl">Já recebido <?php echo $ondeTotal; ?></span>
                         <span class="tv"><?php echo brl($resumo['recebido']); ?></span>
                         <span class="tm"><?php echo parcelasTxt($resumo['recebido_qtd']); ?></span>
                     </div>
                 <?php endif; ?>
                 <?php if ($f['aba'] === 'perdas' || ($f['aba'] === 'todos' && $resumo['perdido'] > 0)): ?>
                     <div class="rec-total bad">
-                        <span class="tl">Perdido <?php echo $f['aba'] === 'todos' ? 'nesta lista' : 'nesta aba'; ?></span>
+                        <span class="tl">Perdido <?php echo $ondeTotal; ?></span>
                         <span class="tv"><?php echo brl($resumo['perdido']); ?></span>
                         <span class="tm">valor de face</span>
                     </div>
                 <?php endif; ?>
             </div>
 
-            <?php if (!$recebiveis): ?>
+            <?php if (!$recebiveis && $f['prazo'] === 'foco' && !$temFiltro): ?>
+                <div class="empty-state">
+                    <i class="bi bi-check2-circle"></i>
+                    <h4 class="mt-3 text-muted">Nada atrasado nem vencendo nos próximos 7 dias</h4>
+                    <a href="<?php echo htmlspecialchars(urlRec($f, ['prazo' => 'todos'])); ?>" class="btn btn-outline-primary btn-sm"><i class="bi bi-list-ul"></i> Ver todas a receber</a>
+                </div>
+            <?php elseif (!$recebiveis): ?>
                 <div class="empty-state">
                     <i class="bi bi-<?php echo $temFiltro ? 'search' : 'inbox'; ?>"></i>
                     <h4 class="mt-3 text-muted"><?php echo $temFiltro ? 'Nenhuma parcela com esses filtros' : 'Nenhuma parcela nesta aba'; ?></h4>

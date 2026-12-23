@@ -20,6 +20,7 @@ const RECEBIVEIS_ABAS = [
     'todos'     => '',
 ];
 const RECEBIVEIS_PRAZOS = [
+    'foco'      => 'r.data_vencimento <= DATE_ADD(CURDATE(), INTERVAL 7 DAY)',
     'todos'     => '',
     'atrasadas' => 'r.data_vencimento < CURDATE()',
     'hoje'      => 'r.data_vencimento = CURDATE()',
@@ -60,6 +61,14 @@ function recebiveis_filtros(array $get): array
     $tipo = (string) ($get['tipo'] ?? '');
     $sort = (string) ($get['sort'] ?? '');
     $perPage = (int) ($get['per_page'] ?? 0);
+    $cliente = ctype_digit((string) ($get['cliente_id'] ?? '')) ? (int) $get['cliente_id'] : 0;
+    $busca = trim((string) ($get['search'] ?? ''));
+    $ini = recebiveis_data_valida((string) ($get['data_inicio'] ?? ''));
+    $fim = recebiveis_data_valida((string) ($get['data_fim'] ?? ''));
+    // sem prazo escolhido: o dia a dia (atrasadas + 7 dias); quem busca algo específico quer achar em todas
+    if ($prazo === '') {
+        $prazo = $cliente || $busca !== '' || $ini !== '' || $fim !== '' ? 'todos' : 'foco';
+    }
 
     return [
         'aba'         => $aba,
@@ -68,10 +77,10 @@ function recebiveis_filtros(array $get): array
         'situacao'    => $aba === 'receber' && $situacao === 'problema' ? 'problema' : '',
         'tipo'        => in_array($tipo, ['emprestimo', 'antecipacao'], true) ? $tipo : '',
         // ficha do cliente: parcelas onde ele é o cedente ou o devedor
-        'cliente_id'  => ctype_digit((string) ($get['cliente_id'] ?? '')) ? (int) $get['cliente_id'] : 0,
-        'search'      => trim((string) ($get['search'] ?? '')),
-        'data_inicio' => recebiveis_data_valida((string) ($get['data_inicio'] ?? '')),
-        'data_fim'    => recebiveis_data_valida((string) ($get['data_fim'] ?? '')),
+        'cliente_id'  => $cliente,
+        'search'      => $busca,
+        'data_inicio' => $ini,
+        'data_fim'    => $fim,
         'sort'        => isset(RECEBIVEIS_ORDENS[$sort]) ? $sort : 'data_vencimento',
         // sem escolha: "A receber" do mais antigo; as outras abas do mais recente
         'dir'         => in_array($get['dir'] ?? '', ['asc', 'desc'], true) ? $get['dir'] : ($aba === 'receber' ? 'asc' : 'desc'),

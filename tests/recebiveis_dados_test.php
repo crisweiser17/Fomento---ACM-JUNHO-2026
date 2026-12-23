@@ -3,7 +3,13 @@ require_once __DIR__ . '/../recebiveis_dados.php';
 
 // --- Filtros: normaliza GET, aceita links antigos (?quick_filter=...) ---
 $f = recebiveis_filtros([]);
-confere('padrao: aba a receber, por vencimento', ['receber', 'todos', 'data_vencimento', 'asc', 1, 25], [$f['aba'], $f['prazo'], $f['sort'], $f['dir'], $f['page'], $f['per_page']]);
+confere('padrao: aba a receber, atrasadas + proximos 7 dias, por vencimento', ['receber', 'foco', 'data_vencimento', 'asc', 1, 25], [$f['aba'], $f['prazo'], $f['sort'], $f['dir'], $f['page'], $f['per_page']]);
+confere('padrao foco = vencidas, hoje e proximos 7 dias', 'r.data_vencimento <= DATE_ADD(CURDATE(), INTERVAL 7 DAY)', RECEBIVEIS_PRAZOS['foco']);
+confere('busca sem prazo escolhido procura em todas', 'todos', recebiveis_filtros(['search' => 'rocha'])['prazo']);
+confere('cliente sem prazo escolhido mostra todas', 'todos', recebiveis_filtros(['cliente_id' => '131'])['prazo']);
+confere('periodo sem prazo escolhido mostra todas', 'todos', recebiveis_filtros(['data_inicio' => '2026-01-01'])['prazo']);
+confere('prazo escolhido vale mesmo com busca', 'semana', recebiveis_filtros(['search' => 'rocha', 'prazo' => 'semana'])['prazo']);
+confere('Todas continua disponivel', 'todos', recebiveis_filtros(['prazo' => 'todos'])['prazo']);
 confere('aba invalida cai no padrao', 'receber', recebiveis_filtros(['aba' => 'xpto'])['aba']);
 confere('link antigo: perdas', ['perdas', 'todos'], array_values(array_intersect_key(recebiveis_filtros(['quick_filter' => 'perdas']), ['aba' => 1, 'prazo' => 1])));
 confere('link antigo: vence em 7 dias', ['receber', 'semana'], [recebiveis_filtros(['quick_filter' => 'vencendo_7_dias'])['aba'], recebiveis_filtros(['quick_filter' => 'vencendo_7_dias'])['prazo']]);
