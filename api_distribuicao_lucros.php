@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once 'auth_session.php'; // mesma sessão e fuso das telas ("hoje" e token CSRF)
 require_once 'db_connection.php';
 
 header('Content-Type: application/json');
@@ -11,6 +11,14 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 $action = $_REQUEST['action'] ?? '';
+
+// Lançar e excluir só por POST com o token da sessão (o list é leitura)
+require_once 'csrf.php';
+if ($action !== 'list' && ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_valido())) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Sessão expirada. Atualize a página e tente de novo.']);
+    exit;
+}
 
 try {
     switch ($action) {
@@ -60,5 +68,6 @@ try {
             break;
     }
 } catch (PDOException $e) {
-    echo json_encode(['success' => false, 'message' => 'Erro no banco de dados: ' . $e->getMessage()]);
+    error_log('api_distribuicao_lucros.php: ' . $e->getMessage());
+    echo json_encode(['success' => false, 'message' => 'Erro ao salvar. Tente de novo.']);
 }

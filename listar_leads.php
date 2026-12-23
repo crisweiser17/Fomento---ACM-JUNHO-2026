@@ -12,7 +12,7 @@ $sort = isset($_GET['sort']) ? $_GET['sort'] : 'data_atualizacao';
 $dir = isset($_GET['dir']) && in_array(strtolower($_GET['dir']), ['asc', 'desc'], true) ? strtolower($_GET['dir']) : 'desc';
 $quick = isset($_GET['quick']) ? $_GET['quick'] : 'ativos';
 
-// Drill-down vindo do relatorio_visitas.php
+// Drill-down por responsável/evento (links via URL)
 $drillResponsavel = isset($_GET['responsavel_id']) && $_GET['responsavel_id'] !== '' ? $_GET['responsavel_id'] : null;
 $drillEvento      = isset($_GET['evento']) && $_GET['evento'] !== '' ? $_GET['evento'] : null;
 $drillIni         = isset($_GET['data_evento_inicio']) && $_GET['data_evento_inicio'] !== '' ? $_GET['data_evento_inicio'] : null;
@@ -309,7 +309,6 @@ require_once 'head.php';
                     <?php endif; ?>
                 </div>
                 <div class="d-flex gap-2">
-                    <a href="relatorio_visitas.php" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> Voltar ao relatório</a>
                     <a href="listar_leads.php" class="btn btn-sm btn-outline-danger"><i class="bi bi-x-lg"></i> Limpar filtro</a>
                 </div>
             </div>

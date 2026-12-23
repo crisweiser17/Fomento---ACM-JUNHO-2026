@@ -1,8 +1,8 @@
 <?php
-session_start();
+require_once 'auth_session.php'; // mesma sessão e fuso das telas ("hoje" e token CSRF)
 require_once 'db_connection.php';
 require_once 'funcoes_perda.php';
-require_once 'recebiveis_dados.php'; // pagamentos parciais no caixa do mês
+require_once 'relatorios_dados.php'; // período do mês, cascata, pontualidade (+ recebiveis_dados: parciais)
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -13,135 +13,110 @@ if (!isset($_SESSION['user_id'])) {
     exit;
 }
 
-try {
-    $mes = $_GET['mes'] ?? date('m');
-    $ano = $_GET['ano'] ?? date('Y');
-
-    // 1. Recebimentos no mês (capital retornado + lucro bruto = total recebido), pelo valor que entrou
-    // (juros cobrados a mais, desconto e o valor abatido na renovação estão em valor_recebido)
-    // Para "Parcialmente Compensado", usa valor_recebido e aplica pro-rata no capital/lucro
-    $sqlRecebimentos = "
+/**
+ * O que entrou e saiu entre $ini e $fim: recebido (capital devolvido + lucro), emprestado, despesas, perdas e
+ * distribuições, já com a cascata (lucro bruto → líquido → retido).
+ * Recebimento pelo valor que entrou (juros a mais, desconto e abatimento de renovação estão em valor_recebido);
+ * "Parcialmente Compensado" em proporção; pagamentos parciais na data deles.
+ */
+function fechamento_calcular(PDO $pdo, string $ini, string $fim): array
+{
+    $stmt = $pdo->prepare("
         SELECT
             SUM(CASE
-                WHEN r.status IN ('Recebido', 'Compensado') THEN " . SQL_CAPITAL_QUITACAO . "
+                WHEN r.status IN ('Recebido', 'Compensado') THEN " . SQL_CAPITAL_RECEBIVEL . "
                 WHEN r.status = 'Parcialmente Compensado' AND r.valor_original > 0
-                    THEN r.valor_liquido_calc * (COALESCE(r.valor_recebido, 0) / r.valor_original)
-                ELSE 0
-            END) as retorno_capital,
-            SUM(CASE
-                WHEN r.status IN ('Recebido', 'Compensado') THEN (" . SQL_RECEBIDO_QUITACAO . " - " . SQL_CAPITAL_QUITACAO . ")
-                WHEN r.status = 'Parcialmente Compensado' AND r.valor_original > 0
-                    THEN COALESCE(r.valor_recebido, 0) - (r.valor_liquido_calc * (COALESCE(r.valor_recebido, 0) / r.valor_original))
-                ELSE 0
-            END) as lucro_bruto,
+                    THEN " . SQL_CAPITAL_CONTRATO . " * (COALESCE(r.valor_recebido, 0) / r.valor_original)
+                ELSE 0 END) AS capital,
             SUM(CASE
                 WHEN r.status IN ('Recebido', 'Compensado') THEN " . SQL_RECEBIDO_QUITACAO . "
                 WHEN r.status = 'Parcialmente Compensado' THEN COALESCE(r.valor_recebido, 0)
-                ELSE 0
-            END) as total_recebido
+                ELSE 0 END) AS recebido
         FROM recebiveis r
+        JOIN operacoes o ON o.id = r.operacao_id
         WHERE r.status IN ('Recebido', 'Compensado', 'Parcialmente Compensado')
-          AND MONTH(r.data_recebimento) = ?
-          AND YEAR(r.data_recebimento) = ?
-    ";
-    $stmtRecebimentos = $pdo->prepare($sqlRecebimentos);
-    $stmtRecebimentos->execute([$mes, $ano]);
-    $dadosRecebimento = $stmtRecebimentos->fetch(PDO::FETCH_ASSOC);
-
-    $total_recebido = (float) ($dadosRecebimento['total_recebido'] ?? 0);
-    $retorno_capital = (float) ($dadosRecebimento['retorno_capital'] ?? 0);
-    $lucro_bruto = (float) ($dadosRecebimento['lucro_bruto'] ?? 0);
-    // Pagamentos parciais entram no mês em que entraram (a quitação acima só conta o resto)
-    $iniMes = sprintf('%04d-%02d-01', (int) $ano, (int) $mes);
-    foreach (recebiveis_parciais_periodo($pdo, $iniMes, date('Y-m-t', strtotime($iniMes))) as $pp) {
-        $total_recebido += (float) $pp['recebido'];
-        $retorno_capital += (float) $pp['capital'];
-        $lucro_bruto += (float) $pp['recebido'] - (float) $pp['capital'];
+          AND DATE(r.data_recebimento) BETWEEN ? AND ?
+    ");
+    $stmt->execute([$ini, $fim]);
+    $rec = $stmt->fetch(PDO::FETCH_ASSOC);
+    $recebido = (float) $rec['recebido'];
+    $capital = (float) $rec['capital'];
+    foreach (recebiveis_parciais_periodo($pdo, $ini, $fim) as $pp) {
+        $recebido += (float) $pp['recebido'];
+        $capital += (float) $pp['capital'];
     }
 
-    // 2. Despesas no mês
-    $sqlDespesas = "
-        SELECT SUM(valor) as total_despesas
-        FROM despesas
-        WHERE MONTH(data_despesa) = ? AND YEAR(data_despesa) = ?
-    ";
-    $stmtDespesas = $pdo->prepare($sqlDespesas);
-    $stmtDespesas->execute([$mes, $ano]);
-    $total_despesas = (float) ($stmtDespesas->fetchColumn() ?: 0);
+    $soma = static function (string $sql) use ($pdo, $ini, $fim): float {
+        $s = $pdo->prepare($sql);
+        $s->execute([$ini, $fim]);
+        return (float) $s->fetchColumn();
+    };
+    $stmt = $pdo->prepare("SELECT COALESCE(SUM(" . SQL_CAPITAL_RECEBIVEL . "), 0) AS capital, COALESCE(SUM(r.valor_original - r.valor_pago_parcial), 0) AS face
+                             FROM recebiveis r JOIN operacoes o ON r.operacao_id = o.id
+                            WHERE r.status = 'Perdido' AND DATE(r.data_perda) BETWEEN ? AND ?");
+    $stmt->execute([$ini, $fim]);
+    $perdas = $stmt->fetch(PDO::FETCH_ASSOC);
+    $ops = relatorio_buscar_operacoes($pdo, $ini, $fim);
 
-    // 2.1. Perdas no mês: capital adiantado de parcelas marcadas como perdidas (data_perda no mês)
-    $stmtPerdas = $pdo->prepare("
-        SELECT COALESCE(SUM(" . SQL_CAPITAL_RECEBIVEL . "), 0) AS capital, COALESCE(SUM((r.valor_original - r.valor_pago_parcial)), 0) AS face
+    $base = [
+        'recebido' => $recebido,
+        'capital' => $capital,
+        'despesas' => $soma('SELECT COALESCE(SUM(valor), 0) FROM despesas WHERE data_despesa BETWEEN ? AND ?'),
+        'perdas' => (float) $perdas['capital'],
+        'perdas_face' => (float) $perdas['face'],
+        'distribuido' => $soma('SELECT COALESCE(SUM(valor), 0) FROM distribuicao_lucros WHERE data BETWEEN ? AND ?'),
+        'emprestado' => $soma('SELECT COALESCE(SUM(' . SQL_CAPITAL_CONTRATO . '), 0) FROM recebiveis r JOIN operacoes o ON o.id = r.operacao_id
+                                WHERE DATE(o.data_operacao) BETWEEN ? AND ?'),
+        'operacoes' => (int) array_sum(array_column($ops, 'qtd')),
+    ];
+    return $base + fechamento_resultado($base);
+}
+
+/**
+ * Parcelas que estavam atrasadas no último dia do mês (ou hoje, no mês corrente): venceram até lá e ainda
+ * não tinham sido pagas nem dadas como perda naquela data.
+ */
+function fechamento_atrasados(PDO $pdo, string $corte): array
+{
+    $stmt = $pdo->prepare("
+        SELECT r.id, r.operacao_id, r.data_vencimento,
+               (r.valor_original - r.valor_pago_parcial) AS valor,
+               DATEDIFF(?, r.data_vencimento) AS dias_atraso,
+               COALESCE(r.sacado_id, o.cedente_id) AS devedor_id,
+               COALESCE(s.empresa, s.nome, c.empresa, c.nome, 'Não informado') AS devedor_nome,
+               " . SQL_NUMERO_PARCELA . " AS numero_parcela, " . SQL_TOTAL_PARCELAS . " AS total_parcelas
           FROM recebiveis r
           JOIN operacoes o ON r.operacao_id = o.id
-         WHERE r.status = 'Perdido' AND MONTH(r.data_perda) = ? AND YEAR(r.data_perda) = ?
+          LEFT JOIN clientes s ON r.sacado_id = s.id
+          LEFT JOIN clientes c ON o.cedente_id = c.id
+         WHERE r.data_vencimento < ?
+           AND (r.status IN ('Problema', 'Em Aberto')
+                OR (r.status IN ('Recebido', 'Compensado', 'Parcialmente Compensado') AND DATE(r.data_recebimento) > ?)
+                OR (r.status = 'Perdido' AND COALESCE(r.data_perda, CURDATE()) > ?))
+         ORDER BY r.data_vencimento ASC
     ");
-    $stmtPerdas->execute([$mes, $ano]);
-    $perdas = $stmtPerdas->fetch(PDO::FETCH_ASSOC);
-    $total_perdas = (float) $perdas['capital'];
-    $total_perdas_face = (float) $perdas['face'];
+    $stmt->execute([$corte, $corte, $corte, $corte]);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
 
-    // 3. Lucro Líquido (antes da distribuição)
-    $lucro_liquido = $lucro_bruto - $total_despesas - $total_perdas;
-
-    // 3.1. Total Distribuído no mês
-    $sqlDistribuido = "
-        SELECT SUM(valor) as total_distribuido
-        FROM distribuicao_lucros
-        WHERE MONTH(data) = ? AND YEAR(data) = ?
-    ";
-    $stmtDistribuido = $pdo->prepare($sqlDistribuido);
-    $stmtDistribuido->execute([$mes, $ano]);
-    $total_distribuido = (float) ($stmtDistribuido->fetchColumn() ?: 0);
-
-    // 3.2. Lucro Retido (após distribuição aos sócios)
-    $lucro_retido = $lucro_liquido - $total_distribuido;
-
-    // 4. Títulos Atrasados — como estava no último dia do mês filtrado (ou hoje, no mês corrente):
-    // venceu até lá e ainda não tinha sido pago nem dado como perda naquela data.
-    $ultimoDiaMes = date('Y-m-t', strtotime("$ano-$mes-01"));
-    $corte = min($ultimoDiaMes, date('Y-m-d'));
-    $sqlAtrasados = "
-        SELECT
-            r.id,
-            r.data_vencimento,
-            (r.valor_original - r.valor_pago_parcial) AS valor_original,
-            DATEDIFF(?, r.data_vencimento) as dias_atraso,
-            COALESCE(s.empresa, s.nome, c.empresa, c.nome, 'Não informado') as pagador_nome
-        FROM recebiveis r
-        JOIN operacoes o ON r.operacao_id = o.id
-        LEFT JOIN clientes s ON r.sacado_id = s.id
-        LEFT JOIN clientes c ON o.cedente_id = c.id
-        WHERE r.data_vencimento < ?
-          AND (r.status IN ('Problema', 'Em Aberto')
-               OR (r.status IN ('Recebido', 'Compensado', 'Parcialmente Compensado') AND DATE(r.data_recebimento) > ?)
-               OR (r.status = 'Perdido' AND COALESCE(r.data_perda, CURDATE()) > ?))
-        ORDER BY r.data_vencimento ASC
-    ";
-    $stmtAtrasados = $pdo->prepare($sqlAtrasados);
-    $stmtAtrasados->execute([$corte, $corte, $corte, $corte]);
-    $titulos_atrasados = $stmtAtrasados->fetchAll(PDO::FETCH_ASSOC);
+try {
+    $mes = max(1, min(12, (int) ($_GET['mes'] ?? date('m'))));
+    $ano = (int) ($_GET['ano'] ?? date('Y'));
+    $hoje = date('Y-m-d');
+    $p = relatorio_periodo_mes($mes, $ano, $hoje);
 
     echo json_encode([
         'success' => true,
         'data' => [
-            'total_recebido' => $total_recebido,
-            'retorno_capital' => $retorno_capital,
-            'lucro_bruto' => $lucro_bruto,
-            'total_despesas' => $total_despesas,
-            'total_perdas' => $total_perdas,
-            'total_perdas_face' => $total_perdas_face,
-            'lucro_liquido' => $lucro_liquido,
-            'total_distribuido' => $total_distribuido,
-            'lucro_retido' => $lucro_retido,
-            'titulos_atrasados' => $titulos_atrasados
-        ]
+            'periodo' => $p,
+            'atual' => fechamento_calcular($pdo, $p['ini'], $p['fim']),
+            'anterior' => fechamento_calcular($pdo, $p['prev_ini'], $p['prev_fim']),
+            'pontualidade' => relatorio_buscar_pontualidade($pdo, $p['ini'], min($p['fim'], $hoje)),
+            'atrasados' => fechamento_atrasados($pdo, min($p['fim'], $hoje)),
+        ],
     ]);
-
-} catch (PDOException $e) {
-    http_response_code(500);
-    echo json_encode(['success' => false, 'message' => 'Erro no banco de dados: ' . $e->getMessage()]);
 } catch (Exception $e) {
+    error_log('api_fechamento: ' . $e->getMessage());
     http_response_code(500);
-    echo json_encode(['success' => false, 'message' => 'Erro: ' . $e->getMessage()]);
+    echo json_encode(['success' => false, 'message' => 'Erro ao calcular o fechamento.']);
 }

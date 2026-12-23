@@ -207,9 +207,8 @@ require_once 'head.php';
                 </div>
                 <div class="section-body">
                     <ul>
-                        <li><strong>Dashboard Financeiro:</strong> indicadores do período escolhido — capital adiantado, amortizado, lucro realizado e projetado, inadimplência (em R$ e %), além de gráficos e ranking por cedente.</li>
-                        <li><strong>Fechamento Mensal:</strong> escolha mês e ano para ver total recebido, retorno de capital, lucro bruto, despesas, lucro líquido e a distribuição do lucro (distribuído aos sócios x retido).</li>
-                        <li><strong>Visitas por Usuário:</strong> resumo da atividade comercial por período (visitas agendadas/feitas, aprovados, convertidos, perdidos). Clique em um número para abrir a lista de leads correspondente.</li>
+                        <li><strong>Relatório geral:</strong> em cima, a carteira de hoje (quanto está na rua, quanto está atrasado, lucro previsto e resultado acumulado), que não muda com o filtro. Embaixo, o período escolhido: resultado (lucro − perdas), recebido, emprestado e pontualidade, comparados com o mesmo trecho do período anterior. Depois, lucro por mês, o que vence nos próximos meses, quem está atrasado e os maiores devedores.</li>
+                        <li><strong>Fechamento mensal:</strong> escolha mês e ano para ver a conta do mês de cima para baixo — recebido, capital que voltou, lucro bruto, despesas, perdas, lucro líquido, distribuído aos sócios e o que ficou na empresa — ao lado do mesmo trecho do mês anterior. Também mostra quanto foi emprestado, a pontualidade, o que estava atrasado no fim do mês, e é onde se lançam despesas e distribuições.</li>
                     </ul>
                 </div>
             </section>

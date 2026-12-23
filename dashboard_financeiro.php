@@ -1,794 +1,345 @@
 <?php require_once 'auth_check.php'; ?>
 <?php
-$pageTitle = 'Dashboard Financeiro';
+// Relatório geral: "Hoje" (carteira, não muda com filtro) em cima, "No período" embaixo, gráficos e quem deve.
+// Dados: api_dashboard_financeiro.php (regras em relatorios_dados.php)
+$pageTitle = 'Relatório geral';
 $withChart = true;
 require_once 'head.php';
 ?>
     <style>
-        /* Estilos específicos do dashboard (tokens, body bg e componentes base vêm de theme.css) */
-        .card-metric { transition: transform 0.2s; border: none; box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 1rem; }
-        .card-metric:hover { transform: translateY(-5px); }
-        .metric-title { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; color: #6c757d; font-weight: 600; }
-        .metric-value { font-size: 1.5rem; font-weight: bold; color: #343a40; }
-        .metric-value-lg { font-size: 1.8rem; }
-        /* Hierarquia: a métrica-herói (Lucro Realizado) recebe destaque sutil.
-           Lucro = verde (regra de cor), inclusive no herói. */
-        .card-metric.is-hero { background: var(--app-profit-soft, #d1f0dc); }
-        .card-metric.is-hero .metric-value { font-size: 2.15rem; color: var(--app-profit, #198754); }
-        .card-metric.is-hero .metric-title { color: var(--app-profit, #198754); }
-        .table-container { background: #fff; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); padding: 1.5rem; margin-bottom: 1.5rem; }
-        .section-title { border-bottom: 2px solid #dee2e6; padding-bottom: 10px; margin-bottom: 20px; color: #495057; font-size: 1.1rem; }
-        .bg-light-blue { background-color: #e9f2fb; }
-        .bg-light-green { background-color: #e9fbed; }
-        .scroll-list { max-height: 260px; overflow-y: auto; }
-        .scroll-list thead th { position: sticky; top: 0; background-color: #f8f9fa; z-index: 1; }
-        .totals-row { background-color: #f8f9fa; border-top: 2px solid #dee2e6; }
-        .trend { font-size: 0.75rem; font-weight: 600; padding: 2px 6px; border-radius: 4px; display: inline-block; }
-        .trend-up { color: var(--app-profit); background-color: var(--app-profit-soft); }
-        .trend-down { color: var(--app-danger); background-color: var(--app-danger-soft); }
-        .trend-flat { color: #6c757d; background-color: #e9ecef; }
+        .rel-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; margin-bottom: var(--app-gap); }
+        .rel-head h1 { font-size: 1.45rem; font-weight: 700; margin: 0; }
+        .rel-head .sub { color: var(--app-neutral); font-size: .9rem; }
+        .rel-band { border-radius: var(--app-radius-lg); border: 1px solid var(--app-border); padding: 14px 16px 16px; margin-bottom: var(--app-gap); }
+        .rel-band.is-hoje { background: var(--app-info-soft); border-color: var(--app-info-border); }
+        .rel-band.is-periodo { background: var(--app-surface); }
+        .rel-band-h { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+        .rel-band-h .t { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--app-ink); }
+        .rel-band-h .hint { font-size: .8rem; color: var(--app-neutral); font-weight: 400; text-transform: none; letter-spacing: 0; margin-left: 6px; }
+        .rel-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .rel-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+        .rel-stat { background: var(--app-surface); border: 1px solid var(--app-border); border-left: 4px solid var(--app-border);
+                    border-radius: var(--app-radius); padding: 12px 14px; min-width: 0; color: var(--app-ink); text-decoration: none; display: block; }
+        a.rel-stat:hover { box-shadow: var(--app-shadow); color: var(--app-ink); }
+        .rel-stat .l { font-size: .8rem; font-weight: 600; color: var(--app-neutral); }
+        .rel-stat .v { font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; margin: 2px 0; overflow-wrap: anywhere; }
+        .rel-stat .d { font-size: .8rem; color: var(--app-neutral); line-height: 1.4; }
+        .rel-stat .d b { font-weight: 600; color: var(--app-ink); font-variant-numeric: tabular-nums; }
+        .rel-stat.t-info { border-left-color: var(--app-info); }
+        .rel-stat.t-danger { border-left-color: var(--app-danger); }
+        .rel-stat.t-danger .v { color: var(--app-danger); }
+        .rel-stat.t-profit { border-left-color: var(--app-profit); background: var(--app-profit-soft); border-color: var(--app-profit-border); border-left-color: var(--app-profit); }
+        .rel-stat.t-profit .v { color: var(--app-profit); font-size: 1.7rem; }
+        .rel-stat.t-zero .v { color: var(--app-neutral); }
+        .rel-trend { display: inline-block; font-size: .72rem; font-weight: 600; padding: 1px 6px; border-radius: 4px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+        .rel-trend.up { color: var(--app-profit); background: var(--app-profit-soft); }
+        .rel-trend.down { color: var(--app-danger); background: var(--app-danger-soft); }
+        .rel-trend.flat { color: var(--app-neutral); background: var(--app-surface-2); }
+        .rel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--app-gap); margin-bottom: var(--app-gap); }
+        .rel-card { background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--app-radius-lg); overflow: hidden; min-width: 0; }
+        .rel-card-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 12px 16px; border-bottom: 1px solid var(--app-border); background: var(--app-surface-2); }
+        .rel-card-h .t { font-weight: 700; }
+        .rel-card-h .hint { font-size: .8rem; color: var(--app-neutral); }
+        .rel-card-h .tot { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .rel-card-h.is-danger { background: var(--app-danger-soft); }
+        .rel-card-h.is-danger .t, .rel-card-h.is-danger .tot { color: var(--app-danger); }
+        .rel-chart { position: relative; height: 260px; padding: 12px 12px 8px; }
+        .rel-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 16px 12px; font-size: .8rem; color: var(--app-neutral); }
+        .rel-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+        .rel-faixas { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--app-border); }
+        .rel-faixas .filter-chip { cursor: default; }
+        .rel-faixas .filter-chip.is-warn { background: var(--app-warn-soft); color: var(--app-warn); border-color: var(--app-warn-border); }
+        .rel-faixas b { font-variant-numeric: tabular-nums; }
+        .rel-sub { padding: 8px 16px 2px; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--app-neutral); }
+        /* linha: quem | valores (valores colados à direita, alinhados com o total do cabeçalho) */
+        .rel-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--app-border); }
+        .rel-row:last-child { border-bottom: 0; }
+        .rel-row .who { font-weight: 600; overflow-wrap: anywhere; }
+        .rel-row .who a { color: inherit; text-decoration: none; }
+        .rel-row .who a:hover { color: var(--app-info); text-decoration: underline; }
+        .rel-row .ctx { font-size: .8rem; color: var(--app-neutral); }
+        .rel-row .val { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+        .rel-row .val .ctx { font-weight: 400; display: block; }
+        .rel-row .loss { color: var(--app-danger); }
+        .rel-foot { padding: 10px 16px; font-size: .85rem; border-top: 1px solid var(--app-border); }
+        .rel-vazio { padding: 16px; color: var(--app-neutral); }
+        .rel-vazio i { color: var(--app-profit); }
+        .rel-erro { display: none; }
+        .rel-chart-vazio { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; }
+        .rel-chart-vazio[hidden] { display: none; }
+        @media (max-width: 991.98px) {
+            .rel-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .rel-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 575.98px) {
+            .rel-stats { grid-template-columns: 1fr; gap: 10px; }
+            .rel-band { padding: 12px; }
+            .rel-chart { height: 220px; }
+        }
     </style>
 
-    <div class="container-fluid px-4 py-4 app-shell-width">
-        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-            <h2 class="mb-0"><i class="bi bi-graph-up-arrow text-primary"></i> Dashboard Financeiro</h2>
-            <div class="d-flex align-items-center gap-2">
-                <label for="periodFilter" class="form-label mb-0 small text-muted">Período:</label>
-                <select id="periodFilter" class="form-select form-select-sm" style="width: auto;">
-                    <option value="all" selected>Tudo</option>
-                    <option value="this_month">Este mês</option>
-                    <option value="last_month">Mês passado</option>
-                    <option value="last_30">Últimos 30 dias</option>
-                    <option value="last_90">Últimos 90 dias</option>
-                    <option value="this_year">Este ano</option>
-                </select>
-            </div>
+    <div class="container-fluid px-3 px-md-4 mt-4 mb-5 app-shell-width">
+        <header class="rel-head">
+            <h1>Relatório geral</h1>
+            <span class="sub">Carteira de hoje e resultado do período escolhido</span>
+        </header>
+
+        <div class="alert alert-danger rel-erro" id="rel-erro" role="alert">
+            <i class="bi bi-exclamation-triangle me-1"></i> Não foi possível carregar o relatório. Atualize a página; se continuar, avise o suporte.
         </div>
 
-        <!-- Visão Geral do Fundo -->
-        <div class="table-container mb-4">
-            <h5 class="section-title"><i class="bi bi-globe"></i> Visão Geral do Fundo</h5>
-            <div class="row">
-                <div class="col-md">
-                    <div class="card card-metric border-start border-4 border-primary">
-                        <div class="card-body">
-                            <div class="metric-title">Capital Adiantado</div>
-                            <div class="metric-value metric-value-lg" id="geral-capital">R$ 0,00</div>
-                            <span class="trend d-none" id="geral-capital-trend"></span>
-                        </div>
-                    </div>
+        <section class="rel-band is-hoje" aria-labelledby="hoje-t">
+            <div class="rel-band-h"><span class="t" id="hoje-t">Hoje · carteira<span class="hint">não muda com o filtro</span></span></div>
+            <div class="rel-stats">
+                <div class="rel-stat t-info">
+                    <div class="l">Na rua</div>
+                    <div class="v" id="hoje-rua">—</div>
+                    <div class="d" id="hoje-rua-d">capital emprestado ainda não devolvido</div>
                 </div>
-                <div class="col-md">
-                    <div class="card card-metric border-start border-4 border-success">
-                        <div class="card-body">
-                            <div class="metric-title">Amortizado</div>
-                            <div class="metric-value metric-value-lg" id="geral-amortizado">R$ 0,00</div>
-                            <span class="trend d-none" id="geral-amortizado-trend"></span>
-                        </div>
-                    </div>
+                <a class="rel-stat t-danger" href="#atraso" id="hoje-atraso-card">
+                    <div class="l">Atrasado</div>
+                    <div class="v" id="hoje-atraso">—</div>
+                    <div class="d" id="hoje-atraso-d"></div>
+                </a>
+                <div class="rel-stat">
+                    <div class="l">Lucro previsto</div>
+                    <div class="v" id="hoje-previsto">—</div>
+                    <div class="d">juros do que ainda vai vencer</div>
                 </div>
-                <div class="col-md">
-                    <div class="card card-metric is-hero border-start border-4 border-success">
-                        <div class="card-body">
-                            <div class="metric-title">Lucro Realizado</div>
-                            <div class="metric-value metric-value-lg" id="geral-lucro">R$ 0,00</div>
-                            <span class="trend d-none" id="geral-lucro-trend"></span>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md">
-                    <div class="card card-metric border-start border-4 border-warning">
-                        <div class="card-body">
-                            <div class="metric-title">Lucro Projetado</div>
-                            <div class="metric-value metric-value-lg" id="geral-projetado">R$ 0,00</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md">
-                    <div class="card card-metric border-start border-4 border-danger">
-                        <div class="card-body">
-                            <div class="metric-title">Inadimplência Total</div>
-                            <div class="metric-value metric-value-lg" id="geral-inadimplencia">R$ 0,00</div>
-                            <div class="text-muted small mt-1" id="geral-taxa-inadimplencia">Taxa: 0.00%</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md">
-                    <div class="card card-metric border-start border-4 border-danger">
-                        <div class="card-body">
-                            <div class="metric-title">Perdas (prejuízo)</div>
-                            <div class="metric-value metric-value-lg text-danger" id="geral-perdas">R$ 0,00</div>
-                            <div class="text-muted small mt-1" id="geral-perdas-detalhe">Capital perdido no período</div>
-                        </div>
-                    </div>
+                <div class="rel-stat">
+                    <div class="l">Resultado acumulado</div>
+                    <div class="v" id="hoje-acumulado">—</div>
+                    <div class="d" id="hoje-acumulado-d">lucro desde o início − despesas − distribuições − perdas</div>
                 </div>
             </div>
+        </section>
+
+        <section class="rel-band is-periodo" aria-labelledby="per-t">
+            <div class="rel-band-h">
+                <span class="t" id="per-t">No período<span class="hint" id="per-datas"></span></span>
+                <div class="rel-chips" role="group" aria-label="Período">
+                    <button type="button" class="filter-chip is-active" data-period="this_month" aria-pressed="true">Este mês</button>
+                    <button type="button" class="filter-chip" data-period="last_month" aria-pressed="false">Mês passado</button>
+                    <button type="button" class="filter-chip" data-period="last_30" aria-pressed="false">30 dias</button>
+                    <button type="button" class="filter-chip" data-period="last_90" aria-pressed="false">90 dias</button>
+                    <button type="button" class="filter-chip" data-period="this_year" aria-pressed="false">Este ano</button>
+                    <button type="button" class="filter-chip" data-period="all" aria-pressed="false">Tudo</button>
+                </div>
+            </div>
+            <div class="rel-stats">
+                <div class="rel-stat t-profit">
+                    <div class="l">Resultado</div>
+                    <div class="v" id="per-resultado">—</div>
+                    <div class="d" id="per-resultado-d"></div>
+                </div>
+                <div class="rel-stat">
+                    <div class="l">Recebido</div>
+                    <div class="v" id="per-recebido">—</div>
+                    <div class="d" id="per-recebido-d"></div>
+                </div>
+                <div class="rel-stat">
+                    <div class="l">Emprestado</div>
+                    <div class="v" id="per-emprestado">—</div>
+                    <div class="d" id="per-emprestado-d"></div>
+                </div>
+                <div class="rel-stat">
+                    <div class="l">Pontualidade</div>
+                    <div class="v" id="per-pont">—</div>
+                    <div class="d" id="per-pont-d"></div>
+                </div>
+            </div>
+        </section>
+
+        <div class="rel-grid">
+            <section class="rel-card">
+                <div class="rel-card-h"><span class="t">Lucro por mês</span><span class="hint">últimos 12 meses</span></div>
+                <div class="rel-chart"><canvas id="chartLucro" aria-label="Lucro por mês nos últimos 12 meses" role="img"></canvas><div class="rel-vazio rel-chart-vazio" hidden>Nenhum lucro nos últimos 12 meses.</div></div>
+                <div class="rel-legend" data-legend></div>
+            </section>
+            <section class="rel-card">
+                <div class="rel-card-h"><span class="t">A receber por mês</span><span class="hint">próximos 6 meses, saldo em aberto</span></div>
+                <div class="rel-chart"><canvas id="chartReceber" aria-label="Valor a receber por mês nos próximos 6 meses" role="img"></canvas><div class="rel-vazio rel-chart-vazio" hidden>Nada a vencer nos próximos 6 meses.</div></div>
+                <div class="rel-legend" data-legend></div>
+            </section>
         </div>
 
-        <!-- Caixa -->
-        <div class="table-container mb-4">
-            <h5 class="section-title"><i class="bi bi-piggy-bank"></i> Caixa Realizado</h5>
-            <div class="row">
-                <div class="col-6 col-md">
-                    <div class="card card-metric border-start border-4 border-success">
-                        <div class="card-body">
-                            <div class="metric-title">Lucro Acumulado</div>
-                            <div class="metric-value text-success" id="caixa-lucro">R$ 0,00</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-6 col-md">
-                    <div class="card card-metric border-start border-4 border-danger">
-                        <div class="card-body">
-                            <div class="metric-title">Despesas Pagas</div>
-                            <div class="metric-value text-danger" id="caixa-despesas">R$ 0,00</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-6 col-md">
-                    <div class="card card-metric border-start border-4" style="border-color: var(--app-neutral) !important;">
-                        <div class="card-body">
-                            <div class="metric-title">Distribuído aos Sócios</div>
-                            <div class="metric-value" id="caixa-distribuido">R$ 0,00</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-6 col-md">
-                    <div class="card card-metric border-start border-4 border-danger">
-                        <div class="card-body">
-                            <div class="metric-title">Perdas</div>
-                            <div class="metric-value text-danger" id="caixa-perdas">R$ 0,00</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-6 col-md">
-                    <div class="card card-metric border-start border-4 border-success">
-                        <div class="card-body">
-                            <div class="metric-title">Caixa Disponível</div>
-                            <div class="metric-value text-success" id="caixa-disponivel">R$ 0,00</div>
-                            <div class="text-muted small mt-1">Lucro − Despesas − Distribuições − Perdas</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
+        <div class="rel-grid">
+            <section class="rel-card" id="atraso">
+                <div class="rel-card-h is-danger"><span class="t">Quem está atrasado</span><span class="hint">hoje, por faixa de atraso</span><span class="tot" id="atraso-tot"></span></div>
+                <div class="rel-faixas" id="atraso-faixas"></div>
+                <div id="atraso-lista"></div>
+                <div class="rel-foot"><a href="cobranca.php">Ver todos na Cobrança <i class="bi bi-arrow-right"></i></a></div>
+            </section>
+            <section class="rel-card">
+                <div class="rel-card-h"><span class="t">Maiores devedores</span><span class="hint">saldo em aberto hoje, vencido ou não</span></div>
+                <div id="maiores-lista"></div>
+            </section>
         </div>
-
-        <!-- Performance Lado a Lado -->
-        <div class="row">
-            <!-- Empréstimos -->
-            <div class="col-xl-6 mb-4">
-                <div class="table-container h-100 bg-light-blue">
-                    <h5 class="section-title"><i class="bi bi-bank"></i> Performance de Empréstimos</h5>
-                    <div class="row">
-                        <div class="col-sm-6">
-                            <div class="card card-metric">
-                                <div class="card-body py-2">
-                                    <div class="metric-title">Capital Adiantado</div>
-                                    <div class="metric-value text-primary" id="emp-capital">R$ 0,00</div>
-                                    <span class="trend d-none" id="emp-capital-trend"></span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-sm-6">
-                            <div class="card card-metric">
-                                <div class="card-body py-2">
-                                    <div class="metric-title">Amortizado</div>
-                                    <div class="metric-value text-success" id="emp-amortizado">R$ 0,00</div>
-                                    <span class="trend d-none" id="emp-amortizado-trend"></span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-sm-6">
-                            <div class="card card-metric">
-                                <div class="card-body py-2">
-                                    <div class="metric-title">Lucro Realizado</div>
-                                    <div class="metric-value text-info" id="emp-lucro">R$ 0,00</div>
-                                    <span class="trend d-none" id="emp-lucro-trend"></span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-sm-6">
-                            <div class="card card-metric">
-                                <div class="card-body py-2">
-                                    <div class="metric-title">Inadimplência</div>
-                                    <div class="metric-value text-danger" id="emp-inadimplencia">R$ 0,00</div>
-                                    <div class="text-muted small" style="font-size: 0.75rem;" id="emp-taxa-inadimplencia">Taxa: 0.00%</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <h6 class="mt-3"><i class="bi bi-list-ol"></i> Top 5 Tomadores de Empréstimo</h6>
-                    <div class="table-responsive bg-white rounded p-2 border">
-                        <table class="table table-sm table-hover align-middle mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Tomador</th>
-                                    <th class="text-end">Em Aberto</th>
-                                    <th class="text-end">Vencido</th>
-                                </tr>
-                            </thead>
-                            <tbody id="emp-top5-body">
-                                <tr><td colspan="3" class="text-center text-muted">Carregando...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Antecipações -->
-            <div class="col-xl-6 mb-4">
-                <div class="table-container h-100 bg-light-green">
-                    <h5 class="section-title"><i class="bi bi-cash-coin"></i> Performance de Antecipações</h5>
-                    <div class="row">
-                        <div class="col-sm-6">
-                            <div class="card card-metric">
-                                <div class="card-body py-2">
-                                    <div class="metric-title">Capital Adiantado</div>
-                                    <div class="metric-value text-primary" id="ant-capital">R$ 0,00</div>
-                                    <span class="trend d-none" id="ant-capital-trend"></span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-sm-6">
-                            <div class="card card-metric">
-                                <div class="card-body py-2">
-                                    <div class="metric-title">Amortizado</div>
-                                    <div class="metric-value text-success" id="ant-amortizado">R$ 0,00</div>
-                                    <span class="trend d-none" id="ant-amortizado-trend"></span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-sm-6">
-                            <div class="card card-metric">
-                                <div class="card-body py-2">
-                                    <div class="metric-title">Lucro Realizado</div>
-                                    <div class="metric-value text-info" id="ant-lucro">R$ 0,00</div>
-                                    <span class="trend d-none" id="ant-lucro-trend"></span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-sm-6">
-                            <div class="card card-metric">
-                                <div class="card-body py-2">
-                                    <div class="metric-title">Inadimplência</div>
-                                    <div class="metric-value text-danger" id="ant-inadimplencia">R$ 0,00</div>
-                                    <div class="text-muted small" style="font-size: 0.75rem;" id="ant-taxa-inadimplencia">Taxa: 0.00%</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="row mt-3">
-                        <div class="col-md-6 mb-3">
-                            <h6><i class="bi bi-list-ol"></i> Top 5 Cedentes</h6>
-                            <div class="table-responsive bg-white rounded p-2 border">
-                                <table class="table table-sm table-hover align-middle mb-0">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th>Cedente</th>
-                                            <th class="text-end">Risco</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="ant-top5-cedentes-body">
-                                        <tr><td colspan="2" class="text-center text-muted">Carregando...</td></tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <h6><i class="bi bi-list-ol"></i> Top 5 Sacados</h6>
-                            <div class="table-responsive bg-white rounded p-2 border">
-                                <table class="table table-sm table-hover align-middle mb-0">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th>Sacado</th>
-                                            <th class="text-end">Risco</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="ant-top5-sacados-body">
-                                        <tr><td colspan="2" class="text-center text-muted">Carregando...</td></tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Recebíveis Inadimplentes -->
-        <div class="table-container mb-4">
-            <h5 class="section-title text-danger"><i class="bi bi-exclamation-triangle"></i> Recebíveis Inadimplentes</h5>
-            <div class="scroll-list border rounded">
-                <table class="table table-sm table-hover align-middle mb-0">
-                    <thead>
-                        <tr>
-                            <th>Vencimento</th>
-                            <th class="text-center">Atraso</th>
-                            <th>Tipo</th>
-                            <th>Operação</th>
-                            <th>Pagador</th>
-                            <th class="text-end">Valor Original</th>
-                        </tr>
-                    </thead>
-                    <tbody id="inadimplentes-body">
-                        <tr><td colspan="6" class="text-center text-muted py-3">Carregando...</td></tr>
-                    </tbody>
-                </table>
-            </div>
-            <div class="totals-row d-flex justify-content-between align-items-center px-3 py-2 mt-2 rounded">
-                <span class="fw-bold" id="inadimplentes-count">0 títulos</span>
-                <span class="fw-bold text-danger fs-5" id="inadimplentes-total">R$ 0,00</span>
-            </div>
-        </div>
-
-        <!-- Gráficos -->
-        <div class="row">
-            <div class="col-lg-4 mb-4">
-                <div class="table-container h-100">
-                    <h5 class="section-title"><i class="bi bi-pie-chart"></i> Composição da Carteira</h5>
-                    <div style="position: relative; height: 300px;">
-                        <canvas id="chartComposicao"></canvas>
-                    </div>
-                </div>
-            </div>
-            <div class="col-lg-8 mb-4">
-                <div class="table-container h-100">
-                    <h5 class="section-title"><i class="bi bi-bar-chart"></i> Lucro Realizado (Últimos 12 Meses)</h5>
-                    <div style="position: relative; height: 300px;">
-                        <canvas id="chartLucro12m"></canvas>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Gráficos 2 -->
-        <div class="row">
-            <div class="col-lg-4 mb-4">
-                <div class="table-container h-100">
-                    <h5 class="section-title"><i class="bi bi-clock-history"></i> Aging da Inadimplência</h5>
-                    <div style="position: relative; height: 300px;">
-                        <canvas id="chartAging"></canvas>
-                    </div>
-                </div>
-            </div>
-            <div class="col-lg-8 mb-4">
-                <div class="table-container h-100">
-                    <h5 class="section-title"><i class="bi bi-calendar-event"></i> Recebimentos Projetados (Próx 6 Meses)</h5>
-                    <div style="position: relative; height: 300px;">
-                        <canvas id="chartProjetado"></canvas>
-                    </div>
-                </div>
-            </div>
-        </div>
-
     </div>
 
     <script>
-        const formatCurrency = (value) => {
-            return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
+    document.addEventListener('DOMContentLoaded', () => {
+        const TIPOS = [['emprestimo', 'Empréstimo', '#2a78d6'], ['antecipacao', 'Antecipação', '#eb6834']]; // paleta validada (dataviz)
+        const COR_LUCRO = '#198754', COR_RECEBER = '#2a78d6'; // um tipo só: cor do significado
+        const brl = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const brlCurto = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 });
+        const pct = v => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
+        const dm = ymd => ymd ? ymd.slice(8, 10) + '/' + ymd.slice(5, 7) : '';
+        const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+        const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const $ = id => document.getElementById(id);
+        const cliente = (id, nome) => +id > 0 ? `<a href="visualizar_cliente.php?id=${+id}">${esc(nome)}</a>` : esc(nome);
+        const charts = {};
+
+        /** Seta contra o mesmo trecho do período anterior; vazio em "Tudo". */
+        const seta = (atual, anterior, rotulo, menorMelhor = false) => {
+            if (anterior === undefined) return '';
+            if (!anterior) return atual ? '<span class="rel-trend flat">novo no período</span>' : '';
+            const p = (atual - anterior) / Math.abs(anterior) * 100;
+            const bom = menorMelhor ? p < 0 : p > 0;
+            const cls = Math.abs(p) < 0.05 ? 'flat' : (bom ? 'up' : 'down');
+            return `<br><span class="rel-trend ${cls}">${p >= 0 ? '↑' : '↓'} ${pct(Math.abs(p))} vs ${rotulo}</span>`;
+        };
+        /** "empréstimo R$ x · antecipação R$ y" — só quando existe antecipação. */
+        const porTipo = (D, f) => D.tem_antecipacao
+            ? TIPOS.map(([k, n]) => `<br>${n.toLowerCase()} <b>${brl(f(k))}</b>`).join('') : '';
+
+        const renderHoje = (D) => {
+            const c = D.hoje.carteira.total, a = D.hoje.atraso, cx = D.hoje.caixa;
+            $('hoje-rua').textContent = brl(c.capital);
+            $('hoje-rua-d').innerHTML = `capital ainda não devolvido · com juros, <b>${brl(c.aberto)}</b> a receber de ${plural(c.devedores, 'devedor', 'devedores')}`
+                + porTipo(D, k => D.hoje.carteira[k].capital);
+            $('hoje-atraso').textContent = brl(a.total);
+            $('hoje-atraso-card').classList.toggle('t-danger', a.total > 0);
+            $('hoje-atraso-card').classList.toggle('t-zero', a.total <= 0);
+            $('hoje-atraso-d').innerHTML = a.qtd
+                ? `${plural(a.qtd, 'parcela', 'parcelas')} de ${plural(a.devedores_qtd, 'devedor', 'devedores')} · <b>${pct(a.taxa)}</b> do capital na rua`
+                : 'nada atrasado';
+            $('hoje-previsto').textContent = brl(D.hoje.lucro_previsto);
+            $('hoje-acumulado').textContent = brl(cx.disponivel);
+            $('hoje-acumulado').style.color = cx.disponivel < 0 ? 'var(--app-danger)' : '';
+            $('hoje-acumulado-d').innerHTML = `lucro <b>${brl(cx.lucro)}</b> − despesas <b>${brl(cx.despesas)}</b> − distribuído <b>${brl(cx.distribuido)}</b> − perdas <b>${brl(cx.perdas)}</b>, desde o início`;
         };
 
-        const formatCurrencyCompact = (value) => {
-            return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 }).format(value);
+        const renderPeriodo = (D) => {
+            const p = D.periodo.geral, a = D.anterior?.geral, r = D.range, pt = D.pontualidade;
+            const rot = r ? `${dm(r.prev_ini)}–${dm(r.prev_fim)}` : '';
+            $('per-datas').textContent = r ? `${dm(r.ini)} a ${dm(D.ate)}` : 'desde o início';
+            $('per-resultado').textContent = brl(p.resultado);
+            $('per-resultado').style.color = p.resultado < 0 ? 'var(--app-danger)' : '';
+            $('per-resultado-d').innerHTML = `lucro <b>${brl(p.lucro)}</b> − perdas <b>${brl(p.perdas)}</b>`
+                + (p.recuperado ? ` · recuperado de perdas <b>${brl(p.recuperado)}</b>` : '') + seta(p.resultado, a?.resultado, rot);
+            $('per-recebido').textContent = brl(p.recebido);
+            $('per-recebido-d').innerHTML = `capital <b>${brl(p.devolvido)}</b> + lucro <b>${brl(p.lucro)}</b>`
+                + porTipo(D, k => D.periodo[k].recebido) + seta(p.recebido, a?.recebido, rot);
+            $('per-emprestado').textContent = brl(p.emprestado);
+            $('per-emprestado-d').innerHTML = `${plural(p.operacoes, 'operação', 'operações')}`
+                + (p.operacoes ? ` · taxa média <b>${pct(p.taxa_media)} a.m.</b>` : '')
+                + porTipo(D, k => D.periodo[k].emprestado) + seta(p.emprestado, a?.emprestado, rot);
+            $('per-pont').textContent = pt.venceu ? pct(pt.pct) : '—';
+            $('per-pont-d').innerHTML = pt.venceu
+                ? `do que venceu no período, <b>${brl(pt.pago)}</b> de <b>${brl(pt.venceu)}</b> já foi pago`
+                : 'nada venceu no período';
         };
 
-        const formatDate = (dateStr) => {
-            if (!dateStr) return '';
-            const parts = dateStr.split('-');
-            return `${parts[2]}/${parts[1]}/${parts[0]}`;
+        const renderAtraso = (a) => {
+            $('atraso-tot').textContent = a.total ? brl(a.total) : '';
+            $('atraso-faixas').innerHTML = Object.entries(a.faixas).map(([f, v]) =>
+                `<span class="filter-chip ${v ? 'is-warn' : ''}">${f} dias <b>${v ? brl(v) : '—'}</b></span>`).join('');
+            $('atraso-faixas').hidden = !a.total;
+            $('atraso-lista').innerHTML = a.devedores.length ? a.devedores.map(d => `
+                <div class="rel-row">
+                    <div><div class="who">${cliente(d.devedor_id, d.devedor_nome)}</div>
+                        <div class="ctx">${plural(d.qtd, 'parcela', 'parcelas')} · maior atraso ${plural(d.maior_atraso, 'dia', 'dias')}</div></div>
+                    <div class="val loss">${brl(d.total)}</div>
+                </div>`).join('')
+                + (a.devedores_qtd > a.devedores.length ? `<div class="rel-row"><div class="ctx">e mais ${plural(a.devedores_qtd - a.devedores.length, 'devedor', 'devedores')}</div></div>` : '')
+                : '<div class="rel-vazio"><i class="bi bi-check-circle-fill me-1"></i> Nada atrasado hoje.</div>';
         };
 
-        const renderTrend = (elId, current, previous, isAll) => {
-            const el = document.getElementById(elId);
-            if (!el) return;
-            if (isAll) {
-                el.classList.add('d-none');
-                return;
-            }
-            el.classList.remove('d-none');
-            if (previous === 0 || previous === null || previous === undefined) {
-                if (current > 0) {
-                    el.textContent = '↑ novo';
-                    el.className = 'trend trend-up';
-                } else {
-                    el.textContent = '— sem ref.';
-                    el.className = 'trend trend-flat';
-                }
-                return;
-            }
-            const pct = ((current - previous) / Math.abs(previous)) * 100;
-            const sign = pct >= 0 ? '↑' : '↓';
-            const cls = pct > 0 ? 'trend-up' : (pct < 0 ? 'trend-down' : 'trend-flat');
-            el.className = 'trend ' + cls;
-            el.textContent = `${sign} ${Math.abs(pct).toFixed(1)}% vs anterior`;
+        const linhasMaiores = (lista) => lista.map(d => `
+            <div class="rel-row">
+                <div class="who">${cliente(d.id, d.nome)}</div>
+                <div class="val">${brl(d.valor_em_aberto)}${+d.valor_vencido ? `<span class="ctx loss">${brl(d.valor_vencido)} vencido</span>` : '<span class="ctx">em dia</span>'}</div>
+            </div>`).join('');
+
+        const renderMaiores = (D) => {
+            const m = D.maiores;
+            const grupos = D.tem_antecipacao
+                ? [['Empréstimo · tomadores', m.emprestimo], ['Antecipação · cedentes', m.cedentes], ['Antecipação · sacados', m.sacados]]
+                : [['', m.emprestimo]];
+            const html = grupos.filter(([, l]) => l.length)
+                .map(([t, l]) => (t ? `<div class="rel-sub">${t}</div>` : '') + linhasMaiores(l)).join('');
+            $('maiores-lista').innerHTML = html || '<div class="rel-vazio">Nenhum saldo em aberto.</div>';
         };
 
-        const renderInadimplentes = (lista) => {
-            const tbody = document.getElementById('inadimplentes-body');
-            const countEl = document.getElementById('inadimplentes-count');
-            const totalEl = document.getElementById('inadimplentes-total');
-            tbody.innerHTML = '';
-
-            if (!lista || lista.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">Nenhum recebível inadimplente.</td></tr>';
-                countEl.textContent = '0 títulos';
-                totalEl.textContent = formatCurrency(0);
-                return;
-            }
-
-            let total = 0;
-            lista.forEach(item => {
-                total += parseFloat(item.valor_original);
-                const tipoBadge = item.tipo_operacao === 'emprestimo'
-                    ? '<span class="badge bg-primary">Empréstimo</span>'
-                    : '<span class="badge bg-success">Antecipação</span>';
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td>${formatDate(item.data_vencimento)}</td>
-                    <td class="text-center"><span class="badge bg-danger">${item.dias_atraso}d</span></td>
-                    <td>${tipoBadge}</td>
-                    <td><a href="detalhes_operacao.php?id=${item.operacao_id}" class="text-decoration-none">#${item.operacao_id}</a></td>
-                    <td class="text-truncate" style="max-width: 240px;" title="${item.pagador_nome}">${item.pagador_nome}</td>
-                    <td class="text-end text-danger fw-semibold">${formatCurrency(item.valor_original)}</td>
-                `;
-                tbody.appendChild(tr);
-            });
-
-            countEl.textContent = `${lista.length} título${lista.length > 1 ? 's' : ''}`;
-            totalEl.textContent = formatCurrency(total);
-        };
-
-        const renderTop5 = (data, tbodyId, showVencido = true) => {
-            const tbody = document.getElementById(tbodyId);
-            tbody.innerHTML = '';
-            
-            if (!data || data.length === 0) {
-                const cols = showVencido ? 3 : 2;
-                tbody.innerHTML = `<tr><td colspan="${cols}" class="text-center text-muted">Nenhum dado</td></tr>`;
-                return;
-            }
-
-            data.forEach(item => {
-                const tr = document.createElement('tr');
-                let html = `<td class="text-truncate" style="max-width: 150px;" title="${item.nome}">${item.nome}</td>
-                            <td class="text-end">${formatCurrency(item.valor_em_aberto)}</td>`;
-                if (showVencido) {
-                    html += `<td class="text-end text-danger">${formatCurrency(item.valor_vencido)}</td>`;
-                }
-                tr.innerHTML = html;
-                tbody.appendChild(tr);
-            });
-        };
-
-        let chartInstances = {};
-
-        const carregarDashboard = async () => {
-            try {
-                const period = document.getElementById('periodFilter').value || 'all';
-                const isAll = period === 'all';
-                const response = await fetch('api_dashboard_financeiro.php?period=' + encodeURIComponent(period));
-                const result = await response.json();
-
-                if (result.success && result.data) {
-                    const d = result.data;
-                    const prev = d.previous || { geral: {}, emprestimo: {}, antecipacao: {} };
-
-                    // Geral
-                    if (d.geral) {
-                        document.getElementById('geral-capital').textContent = formatCurrency(d.geral.capital_adiantado);
-                        document.getElementById('geral-amortizado').textContent = formatCurrency(d.geral.amortizado);
-                        document.getElementById('geral-lucro').textContent = formatCurrency(d.geral.lucro_realizado);
-                        document.getElementById('geral-projetado').textContent = formatCurrency(d.geral.lucro_projetado);
-                        document.getElementById('geral-inadimplencia').textContent = formatCurrency(d.geral.inadimplencia);
-                        document.getElementById('geral-perdas').textContent = formatCurrency(d.geral.perdas_capital || 0);
-                        document.getElementById('geral-perdas-detalhe').textContent =
-                            'Face ' + formatCurrency(d.geral.perdas || 0) + ' · Recuperado ' + formatCurrency(d.geral.recuperado || 0);
-                        renderTrend('geral-capital-trend', d.geral.capital_adiantado, prev.geral.capital_adiantado, isAll);
-                        renderTrend('geral-amortizado-trend', d.geral.amortizado, prev.geral.amortizado, isAll);
-                        renderTrend('geral-lucro-trend', d.geral.lucro_realizado, prev.geral.lucro_realizado, isAll);
-                    }
-
-                    // Empréstimo
-                    if (d.emprestimo) {
-                        document.getElementById('emp-capital').textContent = formatCurrency(d.emprestimo.capital_adiantado);
-                        document.getElementById('emp-amortizado').textContent = formatCurrency(d.emprestimo.amortizado);
-                        document.getElementById('emp-lucro').textContent = formatCurrency(d.emprestimo.lucro_realizado);
-                        document.getElementById('emp-inadimplencia').textContent = formatCurrency(d.emprestimo.inadimplencia);
-                        renderTop5(d.emprestimo.top_5_tomadores, 'emp-top5-body', true);
-                        renderTrend('emp-capital-trend', d.emprestimo.capital_adiantado, prev.emprestimo.capital_adiantado, isAll);
-                        renderTrend('emp-amortizado-trend', d.emprestimo.amortizado, prev.emprestimo.amortizado, isAll);
-                        renderTrend('emp-lucro-trend', d.emprestimo.lucro_realizado, prev.emprestimo.lucro_realizado, isAll);
-                    }
-
-                    // Caixa
-                    if (d.caixa) {
-                        document.getElementById('caixa-lucro').textContent = formatCurrency(d.caixa.lucro_acumulado);
-                        document.getElementById('caixa-despesas').textContent = formatCurrency(d.caixa.despesas_pagas);
-                        document.getElementById('caixa-distribuido').textContent = formatCurrency(d.caixa.distribuido);
-                        document.getElementById('caixa-perdas').textContent = formatCurrency(d.caixa.perdas || 0);
-                        const elCaixa = document.getElementById('caixa-disponivel');
-                        elCaixa.textContent = formatCurrency(d.caixa.caixa_realizado);
-                        elCaixa.classList.toggle('text-success', d.caixa.caixa_realizado >= 0);
-                        elCaixa.classList.toggle('text-danger', d.caixa.caixa_realizado < 0);
-                    }
-
-                    // Lista de Inadimplentes
-                    renderInadimplentes(d.inadimplentes || []);
-
-                    // Antecipação
-                    if (d.antecipacao) {
-                        document.getElementById('ant-capital').textContent = formatCurrency(d.antecipacao.capital_adiantado);
-                        document.getElementById('ant-amortizado').textContent = formatCurrency(d.antecipacao.amortizado);
-                        document.getElementById('ant-lucro').textContent = formatCurrency(d.antecipacao.lucro_realizado);
-                        document.getElementById('ant-inadimplencia').textContent = formatCurrency(d.antecipacao.inadimplencia);
-                        renderTop5(d.antecipacao.top_5_cedentes, 'ant-top5-cedentes-body', false);
-                        renderTop5(d.antecipacao.top_5_sacados, 'ant-top5-sacados-body', false);
-                        renderTrend('ant-capital-trend', d.antecipacao.capital_adiantado, prev.antecipacao.capital_adiantado, isAll);
-                        renderTrend('ant-amortizado-trend', d.antecipacao.amortizado, prev.antecipacao.amortizado, isAll);
-                        renderTrend('ant-lucro-trend', d.antecipacao.lucro_realizado, prev.antecipacao.lucro_realizado, isAll);
-                    }
-
-                    // Gráfico de Composição (Pizza) - Empréstimo vs Antecipação em Aberto
-                    const ctxComposicao = document.getElementById('chartComposicao').getContext('2d');
-                    const empAberto = Math.max(0, d.emprestimo.capital_adiantado - d.emprestimo.amortizado);
-                    const antAberto = Math.max(0, d.antecipacao.capital_adiantado - d.antecipacao.amortizado);
-
-                    if (chartInstances.composicao) chartInstances.composicao.destroy();
-                    chartInstances.composicao = new Chart(ctxComposicao, {
-                        type: 'pie',
-                        data: {
-                            labels: ['Empréstimos (Risco)', 'Antecipações (Risco)'],
-                            datasets: [{
-                                data: [empAberto, antAberto],
-                                backgroundColor: ['#0d6efd', '#20c997'],
-                                borderWidth: 1
-                            }]
+        /** Barras por mês. Um tipo: uma cor, sem legenda. Dois tipos: empilhado com legenda. */
+        const renderBarras = (id, serie, corUnica, D) => {
+            const tipos = D.tem_antecipacao ? TIPOS : [['emprestimo', '', corUnica]];
+            const card = $(id).closest('.rel-card');
+            const vazio = tipos.every(([k]) => serie[k].every(v => !v));
+            card.querySelector('[data-legend]').innerHTML = D.tem_antecipacao && !vazio
+                ? TIPOS.map(([, n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('') : '';
+            charts[id]?.destroy();
+            card.querySelector('.rel-chart-vazio').hidden = !vazio;
+            $(id).style.visibility = vazio ? 'hidden' : '';
+            charts[id] = new Chart($(id), {
+                type: 'bar',
+                data: {
+                    labels: serie.meses,
+                    datasets: tipos.map(([k, n, c]) => ({ label: n, data: serie[k], backgroundColor: c, borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 44 })),
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false, layout: { padding: { top: 18, right: 14 } },
+                    scales: {
+                        x: { stacked: true, grid: { display: false }, ticks: { color: '#6c757d', font: { size: 11 }, maxRotation: 0, autoSkipPadding: 8 } },
+                        y: { stacked: true, beginAtZero: true, grid: { color: '#eef1f5' }, border: { display: false }, ticks: { color: '#6c757d', font: { size: 11 }, callback: v => brlCurto(v), maxTicksLimit: 5 } },
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        datalabels: {
+                            anchor: 'end', align: 'top', color: '#495057', font: { size: 10, weight: '600' },
+                            display: ctx => ctx.datasetIndex === ctx.chart.data.datasets.length - 1 && ctx.chart.width > 420,
+                            formatter: (v, ctx) => { const t = ctx.chart.data.datasets.reduce((s, ds) => s + (ds.data[ctx.dataIndex] || 0), 0); return t > 0 ? brlCurto(t) : ''; },
                         },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: {
-                                datalabels: {
-                                    color: '#fff',
-                                    font: { weight: 'bold' },
-                                    formatter: (value, ctx) => {
-                                        return value > 0 ? formatCurrencyCompact(value) : '';
-                                    }
-                                },
-                                legend: { position: 'bottom' },
-                                tooltip: {
-                                    callbacks: {
-                                        label: function(context) {
-                                            let label = context.label || '';
-                                            if (label) label += ': ';
-                                            label += formatCurrency(context.raw);
-                                            return label;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
+                        tooltip: { callbacks: { label: c => (c.dataset.label ? c.dataset.label + ': ' : '') + brl(c.raw) } },
+                    },
+                },
+            });
+        };
 
-                    // Gráfico de Lucro 12m (Barras)
-                    if (d.grafico_lucro_12m) {
-                        const ctxLucro = document.getElementById('chartLucro12m').getContext('2d');
-                        if (chartInstances.lucro12m) chartInstances.lucro12m.destroy();
-                        chartInstances.lucro12m = new Chart(ctxLucro, {
-                            type: 'bar',
-                            data: {
-                                labels: d.grafico_lucro_12m.meses,
-                                datasets: [
-                                    {
-                                        label: 'Empréstimo',
-                                        data: d.grafico_lucro_12m.emprestimo,
-                                        backgroundColor: '#0d6efd'
-                                    },
-                                    {
-                                        label: 'Antecipação',
-                                        data: d.grafico_lucro_12m.antecipacao,
-                                        backgroundColor: '#20c997'
-                                    }
-                                ]
-                            },
-                            options: {
-                                responsive: true,
-                                maintainAspectRatio: false,
-                                layout: { padding: { top: 20 } },
-                                scales: {
-                                    x: { stacked: true },
-                                    y: { 
-                                        stacked: true,
-                                        ticks: {
-                                            callback: function(value) {
-                                                return 'R$ ' + value;
-                                            }
-                                        }
-                                    }
-                                },
-                                plugins: {
-                                    datalabels: {
-                                        anchor: 'end',
-                                        align: 'top',
-                                        color: '#495057',
-                                        font: { weight: 'bold', size: 10 },
-                                        formatter: (value, ctx) => {
-                                            let sum = 0;
-                                            let dataArr = ctx.chart.data.datasets;
-                                            if (ctx.datasetIndex === dataArr.length - 1) {
-                                                dataArr.forEach(dataset => {
-                                                    sum += dataset.data[ctx.dataIndex];
-                                                });
-                                                if (sum > 0) return formatCurrencyCompact(sum);
-                                            }
-                                            return '';
-                                        }
-                                    },
-                                    tooltip: {
-                                        callbacks: {
-                                            label: function(context) {
-                                                let label = context.dataset.label || '';
-                                                if (label) label += ': ';
-                                                label += formatCurrency(context.raw);
-                                                return label;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        });
-                    }
-
-                    // Cálculo de Taxas de Inadimplência
-                    // Usa capital em risco (valor_liquido) para numerador e denominador na mesma base
-                    const calcTaxa = (inadimplenciaCapital, capital, amortizado) => {
-                        const emAberto = Math.max(0, capital - amortizado);
-                        if (emAberto > 0) {
-                            return ((inadimplenciaCapital / emAberto) * 100).toFixed(2) + '%';
-                        }
-                        return '0.00%';
-                    };
-
-                    if (d.geral) {
-                        document.getElementById('geral-taxa-inadimplencia').textContent = 'Taxa: ' + calcTaxa(d.geral.inadimplencia_capital, d.geral.capital_adiantado, d.geral.amortizado);
-                    }
-                    if (d.emprestimo) {
-                        document.getElementById('emp-taxa-inadimplencia').textContent = 'Taxa: ' + calcTaxa(d.emprestimo.inadimplencia_capital, d.emprestimo.capital_adiantado, d.emprestimo.amortizado);
-                    }
-                    if (d.antecipacao) {
-                        document.getElementById('ant-taxa-inadimplencia').textContent = 'Taxa: ' + calcTaxa(d.antecipacao.inadimplencia_capital, d.antecipacao.capital_adiantado, d.antecipacao.amortizado);
-                    }
-
-                    // Gráfico de Aging - Escada padrão (1-30 / 31-60 / 61-90 / 90+)
-                    if (d.aging) {
-                        const ctxAging = document.getElementById('chartAging').getContext('2d');
-                        if (chartInstances.aging) chartInstances.aging.destroy();
-                        chartInstances.aging = new Chart(ctxAging, {
-                            type: 'doughnut',
-                            data: {
-                                labels: ['1 a 30 dias', '31 a 60 dias', '61 a 90 dias', 'Mais de 90 dias'],
-                                datasets: [{
-                                    data: [d.aging.ate_30_dias, d.aging.de_31_a_60_dias, d.aging.de_61_a_90_dias, d.aging.mais_de_90_dias],
-                                    backgroundColor: ['#ffc107', '#fd7e14', '#dc3545', '#7c2929'],
-                                    borderWidth: 1
-                                }]
-                            },
-                            options: {
-                                responsive: true,
-                                maintainAspectRatio: false,
-                                plugins: {
-                                    datalabels: {
-                                        color: '#fff',
-                                        font: { weight: 'bold' },
-                                        formatter: (value, ctx) => {
-                                            return value > 0 ? formatCurrencyCompact(value) : '';
-                                        }
-                                    },
-                                    legend: { position: 'bottom' },
-                                    tooltip: {
-                                        callbacks: {
-                                            label: function(context) {
-                                                let label = context.label || '';
-                                                if (label) label += ': ';
-                                                label += formatCurrency(context.raw);
-                                                return label;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        });
-                    }
-
-                    // Gráfico de Recebimentos Projetados
-                    if (d.grafico_recebimentos) {
-                        const ctxProj = document.getElementById('chartProjetado').getContext('2d');
-                        if (chartInstances.projetado) chartInstances.projetado.destroy();
-                        chartInstances.projetado = new Chart(ctxProj, {
-                            type: 'bar',
-                            data: {
-                                labels: d.grafico_recebimentos.meses,
-                                datasets: [
-                                    {
-                                        label: 'Empréstimo',
-                                        data: d.grafico_recebimentos.emprestimo,
-                                        backgroundColor: '#0d6efd'
-                                    },
-                                    {
-                                        label: 'Antecipação',
-                                        data: d.grafico_recebimentos.antecipacao,
-                                        backgroundColor: '#20c997'
-                                    }
-                                ]
-                            },
-                            options: {
-                                responsive: true,
-                                maintainAspectRatio: false,
-                                layout: { padding: { top: 20 } },
-                                scales: {
-                                    x: { stacked: true },
-                                    y: { 
-                                        stacked: true,
-                                        ticks: {
-                                            callback: function(value) {
-                                                return 'R$ ' + value;
-                                            }
-                                        }
-                                    }
-                                },
-                                plugins: {
-                                    datalabels: {
-                                        anchor: 'end',
-                                        align: 'top',
-                                        color: '#495057',
-                                        font: { weight: 'bold', size: 10 },
-                                        formatter: (value, ctx) => {
-                                            let sum = 0;
-                                            let dataArr = ctx.chart.data.datasets;
-                                            if (ctx.datasetIndex === dataArr.length - 1) {
-                                                dataArr.forEach(dataset => {
-                                                    sum += dataset.data[ctx.dataIndex];
-                                                });
-                                                if (sum > 0) return formatCurrencyCompact(sum);
-                                            }
-                                            return '';
-                                        }
-                                    },
-                                    tooltip: {
-                                        callbacks: {
-                                            label: function(context) {
-                                                let label = context.dataset.label || '';
-                                                if (label) label += ': ';
-                                                label += formatCurrency(context.raw);
-                                                return label;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        });
-                    }
-
-                } else {
-                    console.error('Falha ao carregar os dados:', result.message);
-                }
-            } catch (error) {
-                console.error('Erro na requisição da API:', error);
+        let pedido = 0;
+        const carregar = async (period) => {
+            const meu = ++pedido;
+            try {
+                const res = await fetch('api_dashboard_financeiro.php?period=' + encodeURIComponent(period));
+                const json = await res.json();
+                if (meu !== pedido) return; // outro período foi pedido no meio
+                if (!json.success) throw new Error(json.message);
+                const D = json.data;
+                $('rel-erro').style.display = 'none';
+                renderHoje(D);
+                renderPeriodo(D);
+                renderAtraso(D.hoje.atraso);
+                renderMaiores(D);
+                renderBarras('chartLucro', D.grafico_lucro_12m, COR_LUCRO, D);
+                renderBarras('chartReceber', D.grafico_recebimentos, COR_RECEBER, D);
+            } catch (err) {
+                console.error('Relatório geral:', err);
+                $('rel-erro').style.display = 'block';
             }
         };
 
-        document.addEventListener('DOMContentLoaded', () => {
-            // chart.js é carregado com defer (head.php), então registramos o plugin
-            // só após o DOM/scripts deferidos estarem prontos.
-            Chart.register(ChartDataLabels);
-            const periodSelect = document.getElementById('periodFilter');
-            if (periodSelect) {
-                periodSelect.addEventListener('change', carregarDashboard);
-            }
-            carregarDashboard();
-        });
+        Chart.register(ChartDataLabels);
+        document.querySelectorAll('[data-period]').forEach(btn => btn.addEventListener('click', () => {
+            document.querySelectorAll('[data-period]').forEach(b => {
+                b.classList.toggle('is-active', b === btn);
+                b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+            });
+            carregar(btn.dataset.period);
+        }));
+        carregar('this_month');
+    });
     </script>
 </body>
 </html>
