@@ -427,6 +427,8 @@ $headExtra = <<<'HTML'
         .chart-wrapper { position: relative; min-height: 700px; margin-top: 20px; margin-bottom: 30px; }
         .chart-wrapper canvas { max-width: 100%; max-height: 100%; }
         /* .action-btn agora vem do theme.css (tons suaves, igual à listagem) */
+        /* Ações grudada à direita: em tela estreita a tabela rola, mas os botões ficam à vista */
+        .table-responsive .actions-cell, .table-responsive .actions-th { position: sticky; right: 0; z-index: 1; background-color: var(--bs-table-bg); box-shadow: inset 1px 0 0 var(--bs-border-color), inset 0 0 0 9999px var(--bs-table-bg-state, var(--bs-table-bg-type, var(--bs-table-accent-bg))); }
 
         /* Tooltip customizado */
         .tooltip-wrapper { position: relative; display: inline-block; }
@@ -837,20 +839,22 @@ require_once 'head.php';
                 <div class="alert alert-info m-3">Nenhum recebível encontrado para esta operação.</div>
             <?php else: ?>
                 <div class="table-responsive">
-                    <table class="table table-bordered table-striped table-hover mb-0">
+                    <table class="table table-sm table-bordered table-striped table-hover mb-0">
                         <thead class="table-light">
                             <tr>
                                 <th class="text-center">ID</th>
                                 <th class="text-center">Parcela</th>
                                 <th class="text-center">Vencimento</th>
+                                <?php if (!$isEmprestimo): /* empréstimo: mesmo devedor e mesmo tipo em toda linha */ ?>
                                 <th class="text-center">Sacado (Devedor)</th>
                                 <th class="text-center">Tipo</th>
+                                <?php endif; ?>
                                 <th class="text-end">Valor Original</th>
                                 <th class="text-end">Capital Aplicado</th>
                                 <th class="text-end">Recebido</th>
                                 <th class="text-end">Lucro</th>
                                 <th class="text-center">Status</th>
-                                <th class="text-center" style="width: 110px;">Ações</th>
+                                <th class="text-center actions-th">Ações</th>
                             </tr>
                         </thead>
                         <tbody id="recebiveis-table-body">
@@ -961,6 +965,7 @@ require_once 'head.php';
                                         }
                                         ?>
                                     </td>
+                                    <?php if (!$isEmprestimo): ?>
                                     <td class="text-center">
                                         <?php if ($r['sacado_id']): ?>
                                             <a href="visualizar_cliente.php?id=<?php echo $r['sacado_id']; ?>" title="Ver/Editar Sacado">
@@ -971,17 +976,20 @@ require_once 'head.php';
                                         <?php endif; ?>
                                     </td>
                                     <td class="text-center"><?php echo htmlspecialchars($r['tipo_recebivel'] ?? 'N/A'); ?></td>
+                                    <?php endif; ?>
                                     <td class="text-end">
                                         <?php
                                         if ($pago_parcial > 0) {
                                             // Contrato, o que já foi pago (com desfazer) e, abaixo, o saldo devedor
                                             echo '<div class="text-nowrap small text-muted">' . $reprog(formatHtmlCurrency($valor_original)) . '</div>';
                                             foreach ($pagamentos_parciais[(int) $r['id']] ?? [] as $pg) {
-                                                echo '<form method="post" action="desfazer_pagamento_parcial.php" class="small text-success text-nowrap" onsubmit="return confirm(\'Desfazer este pagamento parcial? O valor volta para o saldo em aberto.\')">'
+                                                echo '<form method="post" action="desfazer_pagamento_parcial.php" class="small text-success" onsubmit="return confirm(\'Desfazer este pagamento parcial? O valor volta para o saldo em aberto.\')">'
                                                     . csrf_field() . '<input type="hidden" name="pagamento_id" value="' . (int) $pg['id'] . '">'
                                                     . '<input type="hidden" name="voltar" value="detalhes_operacao.php?id=' . (int) $r['operacao_id'] . '">'
-                                                    . '− ' . formatHtmlCurrency((float) $pg['valor']) . ' pago em ' . formatHtmlDate($pg['data_pagamento'])
-                                                    . ' <button type="submit" class="btn btn-link btn-sm p-0 align-baseline text-muted" title="Desfazer pagamento parcial"><i class="bi bi-arrow-counterclockwise"></i></button></form>';
+                                                    // duas linhas: numa só, a data alargava a coluna e empurrava Ações para fora da tela
+                                                    . '<div class="text-nowrap">− ' . formatHtmlCurrency((float) $pg['valor'])
+                                                    . ' <button type="submit" class="btn btn-link btn-sm p-0 align-baseline text-muted" title="Desfazer pagamento parcial"><i class="bi bi-arrow-counterclockwise"></i></button></div>'
+                                                    . '<div class="text-nowrap">pago em ' . formatHtmlDate($pg['data_pagamento']) . '</div></form>';
                                             }
                                             if (!$is_vencido_aberto) {
                                                 echo '<div class="fw-bold text-nowrap">' . formatHtmlCurrency($saldo_parcela) . '</div>';
@@ -1033,7 +1041,7 @@ require_once 'head.php';
                                         <?php endif; ?>
                                     </td>
                                     <td class="text-center status-cell"><?php echo formatHtmlStatus($r['status'], $r['data_recebimento'] ?? null, $saldo_aberto, $operacao_compensadora); ?></td>
-                                    <td class="text-center actions-cell">
+                                    <td class="text-center text-nowrap actions-cell">
                                         <?php if (pix_status_cobravel((string) $r['status'])) echo botao_copiar_link_pix(pix_link_publico((int) $r['id']), '', 'btn btn-primary action-btn'); ?>
                                         <?php 
                                         $btn_data_attrs = 'data-id="' . $r['id'] . '" data-status="Recebido" data-valor-original="' . $saldo_parcela . '" data-valor-corrigido="' . $valor_exibicao . '"'; 
@@ -1072,7 +1080,7 @@ require_once 'head.php';
                                 <td class="text-center">-</td>
                                 <td class="text-center">Abatimento</td>
                                 <td class="text-center">-</td>
-                                <td class="text-center">-</td>
+                                <?php if (!$isEmprestimo): ?><td class="text-center">-</td><td class="text-center">-</td><?php endif; ?>
                                 <td class="text-end"><?php echo formatHtmlCurrency($operacao['valor_total_compensacao']); ?></td>
                                 <td class="text-end"><?php echo formatHtmlCurrency(-$operacao['valor_total_compensacao']); ?></td>
                                 <td class="text-end"><?php echo formatHtmlCurrency(0); ?></td>
@@ -1084,7 +1092,7 @@ require_once 'head.php';
                         </tbody>
                          <tfoot class="table-group-divider">
                             <tr>
-                                <td colspan="5" class="text-end pe-3"><strong>Totais:</strong></td>
+                                <td colspan="<?php echo $isEmprestimo ? 3 : 5; ?>" class="text-end pe-3"><strong>Totais:</strong></td>
                                 <td class="text-end"><strong><?php echo formatHtmlCurrency($totalOriginalCalculado); ?></strong></td>
                                 <td class="text-end text-muted"><strong><?php echo formatHtmlCurrency($totalLiquidoPagoCalculado); ?></strong></td>
                                 <td class="text-end <?php echo $totalRecebidoCalculado > 0 ? 'text-success' : 'text-muted'; ?>"><strong><?php echo formatHtmlCurrency($totalRecebidoCalculado); ?></strong></td>
