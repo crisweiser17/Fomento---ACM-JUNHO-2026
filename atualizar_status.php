@@ -9,6 +9,7 @@ require_once 'funcoes_calculo_central.php';
 require_once 'functions.php';
 require_once 'csrf.php';
 require_once 'recebiveis_dados.php';
+require_once 'cobranca_recibos.php';
 
 // --- Funções de Formatação e Estilo (Incluídas diretamente) ---
 if (!function_exists('formatHtmlStatus')) {
@@ -66,6 +67,7 @@ if (!function_exists('getTableRowClass')) {
 
 // Resposta padrão
 $response = ['success' => false, 'message' => 'Erro desconhecido inicial.'];
+$enviar_recibo = false;
 
 // Verifica Método e Dados
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -178,7 +180,8 @@ try {
         recebiveis_lancar_ajuste_lucro($pdo, $recebivel_id);
 
         $pdo->commit();
-        
+        $enviar_recibo = $new_status === 'Recebido' && $aberta;
+
         // Sucesso
         $newStatusHtml = formatHtmlStatus($new_status, $data_recebimento);
         ob_start();
@@ -246,5 +249,18 @@ try {
 
 // Envia a resposta JSON FINAL e termina o script
 echo json_encode($response);
+
+// Recibo da quitação na hora, depois de a tela já ter a resposta (Z-API pode levar até 30 s). Falhou: o cron repete.
+if ($enviar_recibo) {
+    session_write_close();
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    }
+    try {
+        recibo_enviar_agora($pdo, $recebivel_id);
+    } catch (Throwable $e) {
+        error_log('Recibo na hora (parcela ' . $recebivel_id . '): ' . $e->getMessage());
+    }
+}
 exit;
 ?>

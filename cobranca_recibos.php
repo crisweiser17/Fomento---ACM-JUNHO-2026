@@ -1,16 +1,19 @@
 <?php
 /**
  * Recibo em PDF por WhatsApp (Z-API) da parcela de empréstimo quitada, enviado pelo cron a cada 5 min.
+ * Baixa manual também envia na hora (atualizar_status.php, depois da resposta); o cron repete o que falhou.
  * O texto do recibo vai como legenda do PDF (recibo_pdf.php).
- * Pega baixa pelo Pix (cron, página do cliente, botão) e baixa manual num caminho só, fora da requisição.
  * Só baixas das últimas RECIBO_JANELA_HORAS: parcelas importadas do Danilinho não têm baixa_em e nunca recebem.
- * recibo_enviado_em só é marcado depois de HTTP 200; falhou, tenta de novo até RECIBO_MAX_TENTATIVAS.
+ * recibo_enviado_em é reservado antes do envio (clique e cron não mandam em dobro) e volta a NULL se não der
+ * HTTP 200; aí tenta de novo até RECIBO_MAX_TENTATIVAS.
  * Teste: tests/cobranca_recibos_test.php
  */
 require_once __DIR__ . '/cobranca_dados.php';
 require_once __DIR__ . '/cobranca_mensagens.php';
 require_once __DIR__ . '/whatsapp_helpers.php';
 require_once __DIR__ . '/recibo_pdf.php';
+require_once __DIR__ . '/cobranca_automatica.php';
+require_once __DIR__ . '/zapi.php';
 
 const RECIBO_JANELA_HORAS = 48;
 const RECIBO_MAX_TENTATIVAS = 3;
@@ -49,8 +52,8 @@ function recibo_rodape(array $cfg): string
     return $partes ? implode(' · ', $partes) : 'Recibo digital';
 }
 
-/** Parcelas de empréstimo quitadas há pouco (Pix ou manual) ainda sem recibo. */
-function recibo_buscar_pendentes(PDO $pdo): array
+/** Parcelas de empréstimo quitadas há pouco (Pix ou manual) ainda sem recibo; $somenteId = só essa parcela. */
+function recibo_buscar_pendentes(PDO $pdo, ?int $somenteId = null): array
 {
     $stmt = $pdo->prepare("SELECT r.id, r.valor_recebido, r.data_recebimento, r.forma_recebimento,
                    COALESCE(s.empresa, s.nome) AS devedor_nome, COALESCE(NULLIF(s.whatsapp, ''), s.telefone) AS telefone_cobranca,
@@ -61,8 +64,9 @@ function recibo_buscar_pendentes(PDO $pdo): array
              WHERE o.tipo_operacao = 'emprestimo' AND r.status = 'Recebido' AND r.recibo_enviado_em IS NULL
                AND r.baixa_por IN ('pix', 'manual') AND r.baixa_em >= NOW() - INTERVAL " . RECIBO_JANELA_HORAS . " HOUR
                AND (SELECT COUNT(*) FROM whatsapp_envios w WHERE w.recebivel_id = r.id AND w.tipo = 'auto_recibo') < ?
+               " . ($somenteId === null ? '' : 'AND r.id = ?') . "
              ORDER BY r.baixa_em, r.id");
-    $stmt->execute([RECIBO_MAX_TENTATIVAS]);
+    $stmt->execute($somenteId === null ? [RECIBO_MAX_TENTATIVAS] : [RECIBO_MAX_TENTATIVAS, $somenteId]);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
@@ -71,20 +75,34 @@ function recibo_buscar_pendentes(PDO $pdo): array
  * (enviarDocumentoZApi por padrão).
  * @return array{enviados:int, falhas:int}
  */
-function recibo_enviar_pendentes(PDO $pdo, callable $enviar, string $empresa, string $rodape): array
+function recibo_enviar_pendentes(PDO $pdo, callable $enviar, string $empresa, string $rodape, ?int $somenteId = null): array
 {
     $log = $pdo->prepare("INSERT INTO whatsapp_envios (recebivel_id, telefone, tipo, http_code, resposta, mensagem) VALUES (?, ?, 'auto_recibo', ?, ?, ?)");
-    $marcar = $pdo->prepare("UPDATE recebiveis SET recibo_enviado_em = NOW() WHERE id = ? AND recibo_enviado_em IS NULL");
+    $reservar = $pdo->prepare("UPDATE recebiveis SET recibo_enviado_em = NOW() WHERE id = ? AND recibo_enviado_em IS NULL");
+    $liberar = $pdo->prepare("UPDATE recebiveis SET recibo_enviado_em = NULL WHERE id = ?");
     $out = ['enviados' => 0, 'falhas' => 0];
-    foreach (recibo_planejar(recibo_buscar_pendentes($pdo), $empresa) as $envio) {
+    foreach (recibo_planejar(recibo_buscar_pendentes($pdo, $somenteId), $empresa) as $envio) {
+        // Outro processo (clique ou cron) já pegou. Se cair no meio do envio, fica marcado sem ir: melhor que recibo em dobro.
+        $reservar->execute([$envio['id']]);
+        if ($reservar->rowCount() === 0) {
+            continue;
+        }
         $pdf = recibo_pdf($envio['recibo'] + ['empresa' => $empresa, 'rodape' => $rodape]);
         $res = $enviar($envio['telefone'], $pdf, $envio['arquivo'], $envio['mensagem']);
         $ok = (int) $res['http_code'] === 200;
         $log->execute([$envio['id'], $envio['telefone'], (int) $res['http_code'], mb_substr((string) ($res['error'] ?? $res['body']), 0, 500), $envio['mensagem']]);
-        if ($ok) {
-            $marcar->execute([$envio['id']]);
+        if (!$ok) {
+            $liberar->execute([$envio['id']]);
         }
         $out[$ok ? 'enviados' : 'falhas']++;
     }
     return $out;
+}
+
+/** Recibo da baixa manual na hora, com a mesma chave e as mesmas regras do cron. */
+function recibo_enviar_agora(PDO $pdo, int $recebivelId): void
+{
+    if (cobranca_avisos_ligados() && zapi_configurada()) {
+        recibo_enviar_pendentes($pdo, 'enviarDocumentoZApi', nome_empresa_config(), recibo_rodape(cobranca_config()), $recebivelId);
+    }
 }
