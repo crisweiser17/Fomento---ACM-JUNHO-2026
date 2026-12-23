@@ -30,16 +30,28 @@ function botao_copiar_link_pix(string $link, string $rotulo = 'Copiar link Pix',
         . '<i class="bi bi-link-45deg"></i>' . $texto . '</button>';
 }
 
-/** Botão que copia a mensagem com o link do portal do cliente; '' com o portal desligado. Clique tratado no app.js. */
-function botao_copiar_portal(int $clienteId, ?string $nome, string $rotulo = 'Copiar link do portal', string $classe = 'btn btn-sm btn-outline-primary'): string
+/** Botão do portal do cliente (menu: mensagem completa ou só o link); '' com o portal desligado. Cópia tratada no app.js. */
+function botao_copiar_portal(int $clienteId, ?string $nome, string $rotulo = 'Link do portal'): string
 {
     $link = portal_link_cliente($clienteId);
+    return $link === '' ? '' : botao_portal_html($link, mensagem_portal_cliente($nome, nome_empresa_config(), $link), $rotulo);
+}
+
+function botao_portal_html(string $link, string $mensagem, string $rotulo): string
+{
     if ($link === '') {
         return '';
     }
-    $mensagem = mensagem_portal_cliente($nome, nome_empresa_config(), $link);
-    return '<button type="button" class="' . $classe . '" data-copiar-link="' . htmlspecialchars($mensagem, ENT_QUOTES, 'UTF-8') . '"'
-        . ' data-copiar-aviso="Mensagem com o link do portal copiada. Cole na conversa com o cliente."'
-        . ' title="Copia uma mensagem pronta com o link do portal para mandar ao cliente">'
-        . '<i class="bi bi-person-badge"></i> ' . htmlspecialchars($rotulo) . '</button>';
+    $h = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+    // strategy fixed: o menu sai por cima da tabela da Cobrança em vez de ser cortado pela rolagem dela
+    return '<div class="dropdown d-inline-block">'
+        . '<button type="button" class="btn btn-sm btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"'
+        . ' data-bs-popper-config=\'{"strategy":"fixed"}\'><i class="bi bi-person-badge"></i> ' . $h($rotulo) . '</button>'
+        . '<ul class="dropdown-menu dropdown-menu-end">'
+        . '<li><button type="button" class="dropdown-item" data-copiar-link="' . $h($mensagem) . '"'
+        . ' data-copiar-aviso="Mensagem com o link do portal copiada. Cole na conversa com o cliente.">'
+        . '<i class="bi bi-chat-text"></i> Copiar mensagem completa<div class="small text-muted">link + explicação, pronta para o WhatsApp</div></button></li>'
+        . '<li><button type="button" class="dropdown-item" data-copiar-link="' . $h($link) . '" data-copiar-aviso="Link do portal copiado.">'
+        . '<i class="bi bi-link-45deg"></i> Copiar só o link</button></li>'
+        . '</ul></div>';
 }
