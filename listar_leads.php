@@ -2,6 +2,7 @@
 <?php
 require_once 'db_connection.php';
 require_once 'leads_dados.php';
+require_once 'csrf.php';
 require_once 'whatsapp_helpers.php';
 require_once 'ui_helpers.php';
 
@@ -87,6 +88,7 @@ try {
 }
 
 $e = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$csrfCampo = csrf_field();
 function estagioBadge(string $estagio): string {
     $cls = ['novo' => 's-neutro', 'em_conversa' => 's-aberto', 'documentos' => 's-parcial', 'proposta' => 's-parcial',
             'aprovado' => 's-ativo', 'convertido' => 's-concluida', 'perdido' => 's-problema'];
@@ -232,7 +234,7 @@ require_once 'head.php';
                                     <?php if ($lead['valor_pretendido']): ?><div class="num small fw-semibold">R$ <?php echo number_format((float)$lead['valor_pretendido'], 2, ',', '.'); ?></div><?php endif; ?>
                                     <?php if (!$lead['tipo_operacao'] && !$lead['valor_pretendido']): ?><span class="text-muted small">—</span><?php endif; ?>
                                 </td>
-                                <td data-label="Canal" class="small"><?php echo $e(LEAD_CANAIS[$lead['canal']][0] ?? '—'); ?></td>
+                                <td data-label="Canal" class="small"><?php echo $e(lead_canal_rotulo($lead['canal']) ?? '—'); ?></td>
                                 <td data-label="Etapa">
                                     <?php echo estagioBadge($lead['estagio']); ?>
                                     <?php if ($lead['visita_realizada_em'] || $lead['data_visita_agendada']): ?>
@@ -253,14 +255,16 @@ require_once 'head.php';
                                     <div class="row-actions">
                                         <a href="form_lead.php?id=<?php echo (int)$lead['id']; ?>" class="btn-ico" title="Editar" aria-label="Editar"><i class="bi bi-pencil-square"></i></a>
                                         <?php if ($lead['estagio'] === 'aprovado' && empty($lead['cliente_id'])): ?>
-                                            <a href="converter_lead.php?id=<?php echo (int)$lead['id']; ?>" class="btn-ico success" title="Virar cliente" aria-label="Virar cliente"><i class="bi bi-person-check-fill"></i></a>
+                                            <form method="POST" action="converter_lead.php" class="d-inline-flex m-0"><?php echo $csrfCampo; ?><input type="hidden" name="id" value="<?php echo (int)$lead['id']; ?>">
+                                                <button type="submit" class="btn-ico success" title="Virar cliente" aria-label="Virar cliente" data-confirm="Criar o cadastro de cliente a partir deste lead?" data-confirm-title="Virar cliente"><i class="bi bi-person-check-fill"></i></button></form>
                                         <?php elseif (!empty($lead['cliente_id'])): ?>
                                             <a href="visualizar_cliente.php?id=<?php echo (int)$lead['cliente_id']; ?>" class="btn-ico success" title="Ver cliente" aria-label="Ver cliente"><i class="bi bi-person-vcard"></i></a>
                                         <?php endif; ?>
                                         <?php if ($ativo): ?>
                                             <button type="button" class="btn-ico danger btn-arquivar" data-id="<?php echo (int)$lead['id']; ?>" data-titulo="<?php echo $e($titulo); ?>" title="Marcar como perdido" aria-label="Marcar como perdido"><i class="bi bi-x-circle"></i></button>
                                         <?php endif; ?>
-                                        <a href="excluir_lead.php?id=<?php echo (int)$lead['id']; ?>" class="btn-ico danger" title="Excluir definitivamente" aria-label="Excluir definitivamente" data-confirm="Tem certeza? Esta ação não pode ser desfeita."><i class="bi bi-trash3-fill"></i></a>
+                                        <form method="POST" action="excluir_lead.php" class="d-inline-flex m-0"><?php echo $csrfCampo; ?><input type="hidden" name="id" value="<?php echo (int)$lead['id']; ?>">
+                                            <button type="submit" class="btn-ico danger" title="Excluir definitivamente" aria-label="Excluir definitivamente" data-confirm="Tem certeza? Esta ação não pode ser desfeita."><i class="bi bi-trash3-fill"></i></button></form>
                                     </div>
                                 </td>
                             </tr>

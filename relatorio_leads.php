@@ -48,7 +48,7 @@ $f = lead_funil($leads);
 $e = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 $brl = static fn($v) => 'R$ ' . number_format((float)$v, 2, ',', '.');
 $rotulos = [
-    'canal' => ['Canal', static fn($k) => LEAD_CANAIS[$k][0] ?? 'Não informado'],
+    'canal' => ['Canal', static fn($k) => lead_canal_rotulo($k) ?? 'Não informado'],
     'atendimento' => ['Atendimento', static fn($k) => $k === 'visita' ? 'Com visita' : 'Digital (sem visita)'],
     'tipo_operacao' => ['Produto', static fn($k) => LEAD_TIPOS_OPERACAO[$k] ?? 'Não informado'],
     'responsavel' => ['Responsável', static fn($k) => $k === 'sem' ? 'Sem responsável' : $k],

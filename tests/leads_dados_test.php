@@ -91,3 +91,10 @@ confere('funil vazio nao divide por zero', [0, 0.0, null], (function () {
     $v = lead_funil([]);
     return [$v['total'], $v['taxa'], $v['tempo_medio_dias']];
 })());
+
+// PHP 8.5 reclama de null como índice de array (lead sem canal/estágio): tem que ficar quieto.
+set_error_handler(static function (int $nivel, string $msg): bool { throw new ErrorException($msg, 0, $nivel); });
+confere('label de estagio nulo sem aviso', '', lead_estagio_label(null));
+confere('rotulo de canal nulo sem aviso', null, lead_canal_rotulo(null));
+confere('rotulo de canal conhecido', 'Indicação', lead_canal_rotulo('indicacao'));
+restore_error_handler();

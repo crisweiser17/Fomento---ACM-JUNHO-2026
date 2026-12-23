@@ -1,13 +1,19 @@
 <?php
 require_once 'auth_check.php';
 require_once 'db_connection.php';
+require_once 'csrf.php';
 
-if (!isset($_GET['id']) || !filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT)) {
+// Apaga de vez: só por POST com token (um link solto ou pré-carregado não pode disparar).
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_valido()) {
+    header('Location: listar_leads.php?status=error&msg=' . urlencode('Sessão expirada. Recarregue a página e tente de novo.'));
+    exit;
+}
+if (!filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT)) {
     header('Location: listar_leads.php?status=error&msg=' . urlencode('ID inválido.'));
     exit;
 }
 
-$leadId = (int)$_GET['id'];
+$leadId = (int)$_POST['id'];
 
 try {
     $stmt = $pdo->prepare('DELETE FROM leads WHERE id = :id');

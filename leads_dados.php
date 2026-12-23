@@ -43,7 +43,13 @@ const LEAD_PASSO_MAX = 160;
 
 function lead_estagio_label(?string $estagio): string
 {
-    return LEAD_ESTAGIOS[$estagio][0] ?? LEAD_ESTAGIOS_FINAIS[$estagio] ?? LEAD_ESTAGIOS_ANTIGOS[$estagio] ?? (string) $estagio;
+    $k = (string) $estagio; // null como índice gera aviso no PHP 8.5
+    return LEAD_ESTAGIOS[$k][0] ?? LEAD_ESTAGIOS_FINAIS[$k] ?? LEAD_ESTAGIOS_ANTIGOS[$k] ?? $k;
+}
+
+function lead_canal_rotulo(?string $canal): ?string
+{
+    return LEAD_CANAIS[(string) $canal][0] ?? null;
 }
 
 function lead_eh_pf(array $lead): bool

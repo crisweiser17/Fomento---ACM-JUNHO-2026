@@ -2,6 +2,7 @@
 <?php
 require_once 'db_connection.php';
 require_once 'leads_dados.php';
+require_once 'csrf.php';
 require_once 'whatsapp_helpers.php';
 
 $hoje = date('Y-m-d');
@@ -24,6 +25,7 @@ try {
 }
 $tot = array_sum(array_map('count', $leads_por_estagio));
 $e = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$csrfCampo = csrf_field();
 $brl = static fn($v) => 'R$ ' . number_format((float)$v, 0, ',', '.');
 
 /** Etiqueta do próximo contato: atrasado (vermelho), hoje (âmbar) ou a data. */
@@ -150,7 +152,7 @@ require_once 'head.php';
                     </div>
                     <div class="kanban-cards" data-estagio="<?php echo $key; ?>">
                         <?php foreach ($leads_por_estagio[$key] as $lead): ?>
-                            <?php $canal = LEAD_CANAIS[$lead['canal']][0] ?? null; ?>
+                            <?php $canal = lead_canal_rotulo($lead['canal']); ?>
                             <div class="kanban-card<?php echo ($lead['retorno']['situacao'] ?? '') === 'atrasado' ? ' atrasado' : ''; ?>" data-id="<?php echo (int)$lead['id']; ?>" data-valor="<?php echo (float)$lead['valor_pretendido']; ?>">
                                 <div class="card-title"><a href="form_lead.php?id=<?php echo (int)$lead['id']; ?>"><?php echo $e(lead_titulo($lead)); ?></a></div>
                                 <?php if ($sub = lead_subtitulo($lead)): ?><div class="card-line"><i class="bi bi-person"></i> <?php echo $e($sub); ?></div><?php endif; ?>
@@ -171,7 +173,8 @@ require_once 'head.php';
                                     <span class="origem"><?php echo $e(implode(' · ', array_filter([$canal, $lead['responsavel_email']]))); ?></span>
                                     <span class="card-actions">
                                         <?php if ($key === 'aprovado' && empty($lead['cliente_id'])): ?>
-                                            <a href="converter_lead.php?id=<?php echo (int)$lead['id']; ?>" class="success" title="Virar cliente" aria-label="Virar cliente"><i class="bi bi-person-check-fill"></i></a>
+                                            <form method="POST" action="converter_lead.php" class="d-inline-flex m-0"><?php echo $csrfCampo; ?><input type="hidden" name="id" value="<?php echo (int)$lead['id']; ?>">
+                                                <button type="submit" class="success" title="Virar cliente" aria-label="Virar cliente" data-confirm="Criar o cadastro de cliente a partir deste lead?" data-confirm-title="Virar cliente"><i class="bi bi-person-check-fill"></i></button></form>
                                         <?php endif; ?>
                                         <a href="form_lead.php?id=<?php echo (int)$lead['id']; ?>" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></a>
                                         <button type="button" class="danger btn-arquivar" data-id="<?php echo (int)$lead['id']; ?>" data-titulo="<?php echo $e(lead_titulo($lead)); ?>" title="Marcar como perdido" aria-label="Marcar como perdido"><i class="bi bi-x-circle"></i></button>
