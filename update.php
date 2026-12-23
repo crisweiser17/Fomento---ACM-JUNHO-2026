@@ -248,10 +248,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar'])) {
         'baixa_usuario_nome' => 'VARCHAR(100) DEFAULT NULL', // quem baixou no sistema antigo (não existe em usuarios)
         // soma de recebiveis_pagamentos: saldo devedor = valor_original - valor_pago_parcial (SQL_SALDO_PARCELA)
         'valor_pago_parcial' => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
+        // recibo de quitação enviado pelo WhatsApp (cobranca_recibos.php); NULL = ainda não
+        'recibo_enviado_em' => 'DATETIME DEFAULT NULL',
     ];
     foreach ($recebiveis_columns as $column => $definition) {
         $queries[] = "ALTER TABLE recebiveis ADD COLUMN $column $definition";
     }
+    // Texto enviado, para o log de envios (Configurações > Linha do WhatsApp).
+    $queries[] = "ALTER TABLE whatsapp_envios ADD COLUMN mensagem TEXT DEFAULT NULL";
 
     // Perfil do lead: produto e forma de atendimento (opcionais).
     $queries[] = "ALTER TABLE leads ADD COLUMN tipo_operacao ENUM('emprestimo','antecipacao') NULL DEFAULT NULL";

@@ -6,8 +6,18 @@
 require_once 'csrf.php';
 require_once 'integracoes.php';
 require_once 'whatsapp_linha.php';
+require_once 'whatsapp_log.php';
+require_once 'db_connection.php';
 
 $cfg = config_integracoes();
+
+// Log de envios: filtro por tipo (ou só falhas) feito aqui, as contagens saem de tudo.
+$envios = whatsapp_log_buscar($pdo);
+$falhou = static fn(array $e): bool => $e['tipo'] !== 'manual' && (int) $e['http_code'] !== 200;
+$contagem = array_count_values(array_column($envios, 'tipo'));
+$contagem['falhas'] = count(array_filter($envios, $falhou));
+$filtroLog = (string) ($_GET['tipo'] ?? '');
+$enviosVisiveis = $filtroLog === '' ? $envios : array_filter($envios, static fn($e) => $filtroLog === 'falhas' ? $falhou($e) : $e['tipo'] === $filtroLog);
 $numeroLinha = telefone_formatado(preg_replace('/^55(?=\d{10,11}$)/', '', (string) $cfg['zapi_numero_linha']));
 $pageTitle = 'Linha do WhatsApp';
 require_once 'head.php';
@@ -17,13 +27,25 @@ require_once 'head.php';
     .wa-linha span:first-child { color: var(--app-neutral); }
     .wa-linha span:last-child { font-weight: 600; word-break: break-all; text-align: right; }
     .wa-msg { margin-top: 10px; font-size: .9rem; }
+    /* Log: cartão no celular, linha em grade no computador */
+    .wa-log-item { display: grid; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--app-border); }
+    .wa-log-item:first-child { border-top: 0; }
+    .wa-log-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+    .wa-log-quem { overflow-wrap: anywhere; }
+    .wa-log-item details summary { cursor: pointer; color: var(--app-info); font-size: .85rem; }
+    .wa-log-item pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: .85rem; background: var(--app-surface-2);
+                       border: 1px solid var(--app-border); border-radius: 8px; padding: 10px; margin: 6px 0 0; }
+    @media (min-width: 992px) {
+        .wa-log-item { grid-template-columns: 300px 1fr 150px; align-items: start; }
+        .wa-log-item details { grid-column: 1 / -1; }
+    }
 </style>
 
 <div class="container-fluid px-3 px-md-4 mt-4 app-shell-width">
     <div class="page-toolbar">
         <div>
             <h1><i class="bi bi-whatsapp text-success"></i> Linha do WhatsApp</h1>
-            <div class="text-muted small mt-1">Número usado nos avisos automáticos de cobrança (Z-API).</div>
+            <div class="text-muted small mt-1">Número usado nos avisos de cobrança e recibos (Z-API), e o log do que foi enviado.</div>
         </div>
         <a href="config.php" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Configurações</a>
     </div>
@@ -103,6 +125,59 @@ require_once 'head.php';
                     </form>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <!-- Log de envios: tudo que saiu pelo WhatsApp nos últimos 30 dias -->
+    <div class="section-card mt-4" id="log">
+        <div class="section-head">
+            <h2><i class="bi bi-clock-history"></i> Log de envios</h2>
+            <span class="head-meta">últimos <?php echo WHATSAPP_LOG_DIAS; ?> dias</span>
+        </div>
+        <div class="painel-filtros">
+            <div class="filtro-linha">
+                <span class="rot">Mostrar</span>
+                <div class="opcoes">
+                    <a class="filter-chip <?php echo $filtroLog === '' ? 'is-active' : ''; ?>" href="config_whatsapp.php#log">Todos (<?php echo count($envios); ?>)</a>
+                    <?php foreach (['auto_vencimento', 'auto_atraso', 'auto_recibo', 'manual', 'teste', 'falhas'] as $t):
+                        if (empty($contagem[$t])) { continue; } ?>
+                        <a class="filter-chip <?php echo $filtroLog === $t ? 'is-active' : ''; ?>" href="config_whatsapp.php?tipo=<?php echo $t; ?>#log">
+                            <?php echo htmlspecialchars($t === 'falhas' ? 'Falhas' : whatsapp_log_tipo($t)[0]); ?> (<?php echo $contagem[$t]; ?>)
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        </div>
+        <div class="section-body">
+            <?php if (!$enviosVisiveis): ?>
+                <p class="text-muted mb-0"><?php echo $envios ? 'Nenhum envio neste filtro.' : 'Nenhuma mensagem enviada nos últimos ' . WHATSAPP_LOG_DIAS . ' dias.'; ?></p>
+            <?php endif; ?>
+            <?php foreach ($enviosVisiveis as $e):
+                [$tipoRot, $tipoClasse] = whatsapp_log_tipo($e['tipo']);
+                [$sitRot, $sitClasse] = whatsapp_log_situacao($e['tipo'], $e['http_code'] === null ? null : (int) $e['http_code']);
+                $tel = preg_replace('/^55(?=\d{10,11}$)/', '', (string) $e['telefone']); ?>
+                <div class="wa-log-item">
+                    <div class="wa-log-topo">
+                        <span class="text-muted small"><?php echo date('d/m/Y H:i', strtotime($e['criado_em'])); ?></span>
+                        <span class="badge <?php echo $tipoClasse; ?>"><?php echo htmlspecialchars($tipoRot); ?></span>
+                    </div>
+                    <div class="wa-log-quem">
+                        <?php if ($e['cliente_id']): ?>
+                            <a href="visualizar_cliente.php?id=<?php echo (int) $e['cliente_id']; ?>" class="fw-semibold"><?php echo htmlspecialchars((string) $e['cliente']); ?></a> ·
+                        <?php endif; ?>
+                        <a href="<?php echo htmlspecialchars(link_whatsapp($e['telefone']) ?: '#'); ?>" target="_blank" rel="noopener"><?php echo htmlspecialchars(telefone_formatado($tel)); ?></a>
+                        <?php if ((int) $e['parcelas'] > 1): ?><span class="text-muted small">· <?php echo (int) $e['parcelas']; ?> parcelas</span><?php endif; ?>
+                    </div>
+                    <div class="small fw-semibold <?php echo $sitClasse; ?>" title="<?php echo htmlspecialchars(mb_substr((string) $e['resposta'], 0, 200)); ?>"><?php echo htmlspecialchars($sitRot); ?></div>
+                    <?php if ((string) $e['mensagem'] !== ''): ?>
+                        <details><summary>Ver mensagem</summary><pre><?php echo htmlspecialchars((string) $e['mensagem']); ?></pre></details>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+            <p class="text-muted small mt-3 mb-0">
+                <?php echo count($envios) >= WHATSAPP_LOG_LIMITE ? 'Mostrando os ' . WHATSAPP_LOG_LIMITE . ' envios mais recentes. ' : ''; ?>
+                Envios com mais de <?php echo WHATSAPP_LOG_DIAS; ?> dias são apagados sozinhos.
+            </p>
         </div>
     </div>
 </div>

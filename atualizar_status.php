@@ -141,8 +141,10 @@ try {
 
     // Se o status for "Recebido", também atualiza a data_recebimento para a data atual
     if ($new_status === 'Recebido') {
+        // Correção de parcela já paga não é pagamento novo: marca o recibo como resolvido para o cron não enviar.
         $sql = "UPDATE recebiveis SET status = :status, data_recebimento = :data_recebimento, valor_recebido = :valor_recebido,
-                       baixa_por = 'manual', baixa_usuario_id = :usuario, baixa_em = NOW() WHERE id = :id";
+                       baixa_por = 'manual', baixa_usuario_id = :usuario, baixa_em = NOW()"
+             . ($aberta ? '' : ', recibo_enviado_em = COALESCE(recibo_enviado_em, NOW())') . " WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->bindParam(':status', $new_status, PDO::PARAM_STR);
         $stmt->bindParam(':valor_recebido', $valor_recebido, PDO::PARAM_STR);
@@ -153,7 +155,7 @@ try {
         // Se não for "Recebido", limpa a data_recebimento e o valor_recebido.
         // Voltar para aberto também desfaz uma perda (Recebido mantém data_perda = recuperação).
         $sql = "UPDATE recebiveis SET status = :status, data_recebimento = NULL, valor_recebido = NULL,
-                       data_perda = NULL, motivo_perda = NULL, baixa_por = NULL, baixa_usuario_id = NULL, baixa_em = NULL WHERE id = :id";
+                       data_perda = NULL, motivo_perda = NULL, baixa_por = NULL, baixa_usuario_id = NULL, baixa_em = NULL, recibo_enviado_em = NULL, forma_recebimento = NULL WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->bindParam(':status', $new_status, PDO::PARAM_STR);
         $stmt->bindParam(':id', $recebivel_id, PDO::PARAM_INT);

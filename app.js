@@ -8,6 +8,8 @@
  *    ?status=...&msg=... na URL para feedback pós-redirect.
  * 4. Copiar link: botão com [data-copiar-link] copia o valor para a
  *    área de transferência (ex.: link de pagamento Pix).
+ * 5. Cobrar no WhatsApp: form.form-cobrar envia por fetch (Z-API no
+ *    servidor) e mostra toast de enviado/erro sem sair da página.
  *
  * Depende do Bootstrap bundle (Modal/Toast) já carregado.
  * ========================================================== */
@@ -225,6 +227,37 @@
         });
     }
 
+    /* ---------- Cobrar no WhatsApp ---------- */
+    function setupCobrar() {
+        document.addEventListener('submit', function (ev) {
+            const form = ev.target.closest && ev.target.closest('.form-cobrar');
+            if (!form) return;
+            ev.preventDefault();
+            const btn = form.querySelector('[type="submit"]');
+            if (btn.disabled) return; // já enviando: não manda duas vezes
+            const original = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Enviando…';
+
+            fetch(form.action, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    makeToast(res.msg, res.ok ? 'success' : 'error');
+                    if (!res.ok) return;
+                    btn.innerHTML = '<i class="bi bi-check2"></i> Enviado';
+                    const celula = form.closest('tr') && form.closest('tr').querySelector('.ultima-cobranca');
+                    if (celula) celula.textContent = 'hoje';
+                    setTimeout(function () { btn.innerHTML = original; btn.disabled = false; }, 4000);
+                })
+                .catch(function () {
+                    makeToast('Não foi possível enviar agora. Recarregue a página e tente de novo.', 'error');
+                })
+                .finally(function () {
+                    if (btn.innerHTML.indexOf('Enviado') === -1) { btn.innerHTML = original; btn.disabled = false; }
+                });
+        });
+    }
+
     // API pública
     window.appToast = makeToast;
 
@@ -235,6 +268,7 @@
         setupLoading();
         readStatusFromUrl();
         setupCopiarLink();
+        setupCobrar();
     }
 
     if (document.readyState === 'loading') {

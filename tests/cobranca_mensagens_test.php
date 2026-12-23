@@ -46,3 +46,11 @@ confere('vencidas: link do Pix na parcela', true, str_contains($msgVencidas, "Pa
 confere('nome cobrança: apelido', 'LCMX Cred', nome_empresa_cobranca(['empresa_nome_cobranca' => ' LCMX Cred ', 'empresa_razao_social' => 'LCMX LTDA']));
 confere('nome cobrança: vazio usa razão social', 'LCMX LTDA', nome_empresa_cobranca(['empresa_nome_cobranca' => '  ', 'empresa_razao_social' => 'LCMX LTDA']));
 confere('nome cobrança: sem config', '', nome_empresa_cobranca([]));
+
+// Retorno do envio pelo botão Cobrar (Z-API)
+confere('200 = enviado com o nome', ['ok' => true, 'msg' => 'Cobrança enviada no WhatsApp para Maria.'],
+    cobranca_resultado_envio(['http_code' => 200, 'body' => '{}', 'error' => null], 'MARIA SOUZA'));
+confere('erro HTTP diz o código', ['ok' => false, 'msg' => 'O WhatsApp recusou o envio (HTTP 400). Confira a linha em Configurações.'],
+    cobranca_resultado_envio(['http_code' => 400, 'body' => 'x', 'error' => null], 'MARIA'));
+confere('sem resposta = sem conexão', ['ok' => false, 'msg' => 'Não foi possível falar com o WhatsApp agora. Tente de novo em instantes.'],
+    cobranca_resultado_envio(['http_code' => 0, 'body' => '', 'error' => 'timeout'], 'MARIA'));

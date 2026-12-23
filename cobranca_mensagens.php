@@ -81,6 +81,25 @@ function mensagem_cobranca_parcela(array $p, ?string $hoje = null): string
     return implode("\n\n", array_filter($partes, static fn($l) => $l !== ''));
 }
 
+/** Recibo de parcela quitada. $p: nome, empresa, numero, total, valor_pago, data (Y-m-d…), forma (opcional). */
+function mensagem_recibo_parcela(array $p): string
+{
+    $nome = primeiro_nome($p['nome'] ?? '');
+    $empresa = trim((string) ($p['empresa'] ?? ''));
+    $doContrato = $empresa !== '' ? " do seu contrato com a {$empresa}" : '';
+    $dados = ['Valor pago: ' . moeda_br((float) $p['valor_pago']), 'Data do pagamento: ' . data_br((string) $p['data'])];
+    if (trim((string) ($p['forma'] ?? '')) !== '') {
+        $dados[] = 'Forma: ' . trim((string) $p['forma']);
+    }
+
+    return implode("\n\n", [
+        'Olá' . ($nome !== '' ? ", {$nome}" : '') . '! Tudo bem?',
+        "Recebemos o pagamento da parcela {$p['numero']}/{$p['total']}{$doContrato}. Ela está quitada.",
+        implode("\n", $dados),
+        'Guarde esta mensagem como seu recibo. Obrigado!',
+    ]);
+}
+
 /** Resumo de todas as parcelas vencidas de um cliente, com link de pagamento de cada uma. */
 function mensagem_cobranca_cliente(string $nomeCliente, string $empresa, array $parcelas): string
 {
@@ -104,4 +123,18 @@ function mensagem_cobranca_cliente(string $nomeCliente, string $empresa, array $
         'Cada link abre o Pix da parcela com QR Code e código copia e cola.',
         'Se já pagou, por favor desconsidere esta mensagem.',
     ]);
+}
+
+/** Resposta do enviarMensagemZApi() virando o aviso da tela do botão Cobrar. */
+function cobranca_resultado_envio(array $res, string $nomeCliente): array
+{
+    $code = (int) ($res['http_code'] ?? 0);
+    if ($code === 200) {
+        $nome = primeiro_nome($nomeCliente);
+        return ['ok' => true, 'msg' => 'Cobrança enviada no WhatsApp' . ($nome !== '' ? " para {$nome}" : '') . '.'];
+    }
+    if ($code === 0) {
+        return ['ok' => false, 'msg' => 'Não foi possível falar com o WhatsApp agora. Tente de novo em instantes.'];
+    }
+    return ['ok' => false, 'msg' => "O WhatsApp recusou o envio (HTTP {$code}). Confira a linha em Configurações."];
 }

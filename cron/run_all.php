@@ -5,6 +5,8 @@
  *
  *   - Reconciliação Pix (baixa automática): toda execução
  *   - Avisos de cobrança por WhatsApp:       a cada 30 min, das 06h às 20h (quando a Z-API está configurada)
+ *   - Recibo de parcela quitada por WhatsApp: toda execução (mesma chave dos avisos)
+ *   - Limpeza do log de envios (> 30 dias):   toda execução
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -29,6 +31,8 @@ require_once dirname(__DIR__) . '/db_connection.php';
 require_once dirname(__DIR__) . '/pix_cobranca.php';
 require_once dirname(__DIR__) . '/cobranca_automatica.php';
 require_once dirname(__DIR__) . '/zapi.php';
+require_once dirname(__DIR__) . '/cobranca_recibos.php';
+require_once dirname(__DIR__) . '/whatsapp_log.php';
 
 function cron_log(string $msg): void
 {
@@ -72,4 +76,22 @@ cron_etapa('reconciliar_pix', function () use ($pdo) {
     cron_log($r['ok']
         ? "pix: {$r['verificados']} consultados, " . count($r['baixados']) . ' baixados ' . json_encode($r['baixados'])
         : 'pix: pulado — ' . $r['motivo']);
+});
+
+// Depois da reconciliação: Pix baixado agora já sai com recibo nesta mesma execução.
+cron_etapa('recibos_whatsapp', function () use ($pdo) {
+    if (!cobranca_avisos_ligados() || !zapi_configurada()) {
+        return; // o log de avisos (a cada 30 min) já diz o motivo
+    }
+    $r = recibo_enviar_pendentes($pdo, 'enviarMensagemZApi', nome_empresa_config());
+    if ($r['enviados'] + $r['falhas'] > 0) {
+        cron_log("recibos: {$r['enviados']} enviados, {$r['falhas']} falhas");
+    }
+});
+
+cron_etapa('limpar_log_whatsapp', function () use ($pdo) {
+    $n = whatsapp_log_limpar($pdo);
+    if ($n > 0) {
+        cron_log("log whatsapp: $n envios com mais de " . WHATSAPP_LOG_DIAS . ' dias apagados');
+    }
 });

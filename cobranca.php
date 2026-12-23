@@ -310,16 +310,6 @@ require_once 'head.php';
     </div>
 </div>
 
-<script>
-// Depois de abrir o WhatsApp, a linha passa a mostrar "hoje" na última cobrança.
-document.addEventListener('submit', function (e) {
-    const form = e.target.closest('.form-cobrar');
-    if (!form) return;
-    const linha = form.closest('tr');
-    const celula = linha && linha.querySelector('.ultima-cobranca');
-    if (celula) celula.textContent = 'hoje';
-});
-</script>
 <?php require 'modal_perda.php'; ?>
 </body>
 </html>

@@ -78,7 +78,11 @@ if ($acao === 'testar') {
     if (!zapi_configurada()) {
         linha_json(['ok' => false, 'erro' => 'Nenhuma linha configurada.']);
     }
-    $r = enviarMensagemZApi($telefone, 'Teste de envio do sistema de cobrança. Se chegou, a linha do WhatsApp está funcionando.');
+    $texto = 'Teste de envio do sistema de cobrança. Se chegou, a linha do WhatsApp está funcionando.';
+    $r = enviarMensagemZApi($telefone, $texto);
+    require_once 'db_connection.php';
+    $pdo->prepare("INSERT INTO whatsapp_envios (telefone, tipo, http_code, resposta, mensagem) VALUES (?, 'teste', ?, ?, ?)")
+        ->execute([$telefone, $r['http_code'], mb_substr((string) ($r['error'] ?? $r['body']), 0, 500), $texto]);
     $erro = whatsapp_erro_credencial($r['http_code']);
     linha_json($erro === null
         ? ['ok' => true, 'mensagem' => 'A Z-API aceitou a mensagem. Confira se chegou no celular.']

@@ -163,13 +163,13 @@ function cobranca_enviar_avisos(PDO $pdo, callable $enviar, string $empresa, cal
     [$hoje, $vencidas] = cobranca_buscar_avisos($pdo);
     $plano = cobranca_planejar_avisos($hoje, $vencidas, cobranca_automatica_ligada(), $empresa, $link, null, cobranca_dias_atraso());
 
-    $log = $pdo->prepare("INSERT INTO whatsapp_envios (recebivel_id, telefone, tipo, http_code, resposta) VALUES (?, ?, ?, ?, ?)");
+    $log = $pdo->prepare("INSERT INTO whatsapp_envios (recebivel_id, telefone, tipo, http_code, resposta, mensagem) VALUES (?, ?, ?, ?, ?, ?)");
     $out = ['enviados' => 0, 'falhas' => 0, 'motivo' => ''];
     foreach ($plano as $envio) {
         $res = $enviar($envio['telefone'], $envio['mensagem']);
         $ok = (int) $res['http_code'] === 200;
         foreach ($envio['ids'] as $id) {
-            $log->execute([$id, $envio['telefone'], 'auto_' . $envio['tipo'], (int) $res['http_code'], mb_substr((string) ($res['error'] ?? $res['body']), 0, 500)]);
+            $log->execute([$id, $envio['telefone'], 'auto_' . $envio['tipo'], (int) $res['http_code'], mb_substr((string) ($res['error'] ?? $res['body']), 0, 500), $envio['mensagem']]);
         }
         if (!$ok) {
             $out['falhas']++;
