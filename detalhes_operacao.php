@@ -840,9 +840,9 @@ require_once 'head.php';
                     $sacadoUnico = $isEmprestimo ? null : recebiveis_sacado_unico($recebiveis_para_exibir ?? []);
                     $mostrarSacado = !$isEmprestimo && !$sacadoUnico;
                     ?>
-                    <?php if (!$isEmprestimo): foreach ($resumoTipos as $rt): ?>
-                        <span class="pill-tipo antecip"><i class="bi <?php echo $rt['icone']; ?>"></i> <?php echo htmlspecialchars($rt['texto']); ?></span>
-                    <?php endforeach; endif; ?>
+                    <?php foreach ($resumoTipos as $rt): ?>
+                        <span class="pill-tipo <?php echo $isEmprestimo ? 'empr' : 'antecip'; ?>"><i class="bi <?php echo $rt['icone']; ?>"></i> <?php echo htmlspecialchars($rt['texto']); ?></span>
+                    <?php endforeach; ?>
                     <?php if ($sacadoUnico): ?>
                         <span class="head-meta">Sacado: <a href="visualizar_cliente.php?id=<?php echo $sacadoUnico['id']; ?>" class="fw-semibold"><?php echo htmlspecialchars($sacadoUnico['nome']); ?></a></span>
                     <?php endif; ?>
@@ -971,11 +971,11 @@ require_once 'head.php';
                                             }
                                             echo $baixaHtml ?: '<div class="small text-muted">—</div>';
                                         } elseif ($dias_atraso_hoje < 0) {
-                                            echo '<div class="small text-danger fw-bold text-nowrap">' . abs($dias_atraso_hoje) . ' dias em atraso</div>';
+                                            echo '<div class="small text-danger fw-bold text-nowrap">' . abs($dias_atraso_hoje) . (abs($dias_atraso_hoje) === 1 ? ' dia' : ' dias') . ' em atraso</div>';
                                         } elseif ($dias_atraso_hoje === 0) {
                                             echo '<div class="small text-warning fw-bold">vence hoje</div>';
                                         } else {
-                                            echo '<div class="small text-muted text-nowrap">em ' . htmlspecialchars($dias_atraso_hoje) . ' dias</div>';
+                                            echo '<div class="small text-muted text-nowrap">' . ($dias_atraso_hoje === 1 ? 'amanhã' : 'em ' . (int) $dias_atraso_hoje . ' dias') . '</div>';
                                         }
                                         ?>
                                     </td>
