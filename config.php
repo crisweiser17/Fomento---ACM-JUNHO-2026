@@ -155,6 +155,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             "avisos_whatsapp" => isset($_POST['avisos_whatsapp']),
             "renovacao_abatimento" => ($_POST['renovacao_abatimento'] ?? '') === 'presente' ? 'presente' : 'cheio',
             "cobranca_automatica" => isset($_POST['cobranca_automatica']),
+            "portal_cliente" => isset($_POST['portal_cliente']),
             "cobranca_hora_inicio" => $newHoraInicio,
             "cobranca_frequencia" => $newFrequencia,
             "cobranca_dias_atraso" => $newDiasAtraso === '' ? COBRANCA_DIAS_PADRAO : $newDiasAtraso
@@ -491,6 +492,17 @@ require_once 'head.php';
                             });
                         });
                     </script>
+
+                    <?php $portalLigado = !empty($currentConfig['portal_cliente']); ?>
+                    <div class="pb-3 mb-3 border-bottom">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="portal_cliente" name="portal_cliente" value="1" <?php echo $portalLigado ? 'checked' : ''; ?>>
+                            <label class="form-check-label fw-semibold" for="portal_cliente">Ligar portal do cliente</label>
+                        </div>
+                        <div class="help-line">Cada cliente ganha um link só dele, sem senha, onde vê as parcelas em aberto dos empréstimos e paga cada uma pelo Pix.
+                            Ligado, aparece o botão <strong>Copiar link do portal</strong> na ficha do cliente, na operação e na Cobrança: ele copia uma mensagem pronta com o link para colar no WhatsApp.
+                            Desligado, os links já enviados param de abrir.</div>
+                    </div>
 
                     <?php $renovPresente = ($currentConfig['renovacao_abatimento'] ?? 'cheio') === 'presente'; ?>
                     <div class="pb-3 mb-3 border-bottom">

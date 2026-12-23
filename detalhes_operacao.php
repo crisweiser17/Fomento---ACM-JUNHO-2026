@@ -545,6 +545,7 @@ require_once 'head.php';
                     <a href="listar_operacoes.php" class="btn btn-outline-secondary btn-sm">
                         <i class="bi bi-arrow-left"></i> Lista
                     </a>
+                    <?php if ($isEmprestimo && !empty($recebiveis_db[0]['sacado_id'])) echo botao_copiar_portal((int) $recebiveis_db[0]['sacado_id'], $cedenteNomeTopo); ?>
                     <?php if (!$isEmprestimo): ?>
                         <button id="notificarSacadosBtn" class="btn btn-success btn-sm" data-operacao-id="<?php echo htmlspecialchars($operacao['id']); ?>">
                             <i class="bi bi-envelope-fill"></i> Notificar Sacados

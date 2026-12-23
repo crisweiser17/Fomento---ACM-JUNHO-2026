@@ -4,6 +4,7 @@ require_once 'db_connection.php'; // Conexão $pdo
 require_once 'whatsapp_helpers.php';
 require_once 'parentes.php';
 require_once 'clientes_dados.php';
+require_once 'cobranca_botoes.php'; // botao_copiar_portal
 
 $pageTitle = "Visualizar Cliente";
 const CLIENTE_OPS_NA_FICHA = 10; // mais que isso: botão para a tela Operações filtrada
@@ -333,6 +334,7 @@ require_once 'head.php';
                 <a href="listar_clientes.php" class="btn btn-outline-secondary btn-sm">
                     <i class="bi bi-arrow-left"></i> Lista
                 </a>
+                <?php echo botao_copiar_portal((int) $cliente['id'], $cliente['nome']); ?>
                 <button class="btn btn-outline-secondary btn-sm" onclick="window.print()">
                     <i class="bi bi-printer"></i> Imprimir
                 </button>

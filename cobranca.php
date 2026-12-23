@@ -210,6 +210,7 @@ require_once 'head.php';
                         <td class="cb-acoes-td">
                             <div class="cb-acoes">
                                 <?php echo botao_whatsapp('sacado_id', (int) $g['chave'], $p['telefone_cobranca'], 'Cobrar', (int) $g['chave']); ?>
+                                <?php if (in_array('emprestimo', array_column($g['linhas'], 'tipo_operacao'), true)) echo botao_copiar_portal((int) $g['chave'], $p['devedor_nome'], 'Portal'); ?>
                                 <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#<?php echo $sub; ?>" aria-expanded="false" aria-controls="<?php echo $sub; ?>">
                                     <i class="bi bi-chevron-down"></i> Parcelas
                                 </button>

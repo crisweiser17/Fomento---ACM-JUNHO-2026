@@ -220,7 +220,7 @@
             ev.preventDefault();
             const link = btn.getAttribute('data-copiar-link');
             copiarTexto(link).then(function () {
-                makeToast('Link de pagamento copiado. Cole na conversa com o cliente.', 'success');
+                makeToast(btn.getAttribute('data-copiar-aviso') || 'Link de pagamento copiado. Cole na conversa com o cliente.', 'success');
             }).catch(function () {
                 window.prompt('Não deu para copiar sozinho. Copie o link abaixo:', link);
             });
