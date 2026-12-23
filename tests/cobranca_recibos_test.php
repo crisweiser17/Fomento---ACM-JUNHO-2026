@@ -24,6 +24,17 @@ $plano = recibo_planejar([
 confere('telefone inválido fica de fora', [7], array_column($plano, 'id'));
 confere('telefone normalizado no recibo', '5519998887777', $plano[0]['telefone']);
 confere('valor vindo do banco como string vira moeda', true, strpos($plano[0]['mensagem'], 'R$ 100,00') !== false);
+confere('nome do arquivo do PDF leva a parcela', 'Recibo_Parcela_1-2.pdf', $plano[0]['arquivo']);
+confere('dados do PDF: valor e data em pt-BR', ['R$ 100,00', '22/12/2026', 'Parcela 1/2'],
+    [$plano[0]['recibo']['valor'], $plano[0]['recibo']['data'], $plano[0]['recibo']['parcela']]);
+
+$pdf = recibo_pdf($plano[0]['recibo'] + ['empresa' => 'LCMX CRED', 'rodape' => 'CNPJ 1']);
+confere('recibo_pdf gera um PDF', '%PDF-', substr($pdf, 0, 5));
+confere('PDF de uma página', 1, preg_match_all('#/Type /Page\b#', $pdf));
+
+confere('rodapé com CNPJ e WhatsApp formatado', 'CNPJ 63.671.708/0001-94 · (19) 99657-2765',
+    recibo_rodape(['empresa_documento' => '63.671.708/0001-94', 'empresa_whatsapp' => '19996572765']));
+confere('rodapé vazio', 'Recibo digital', recibo_rodape([]));
 
 confere('rótulo do recibo', 'Recibo', whatsapp_log_tipo('auto_recibo')[0]);
 confere('tipo desconhecido aparece como veio', 'outro', whatsapp_log_tipo('outro')[0]);

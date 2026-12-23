@@ -83,7 +83,7 @@ cron_etapa('recibos_whatsapp', function () use ($pdo) {
     if (!cobranca_avisos_ligados() || !zapi_configurada()) {
         return; // o log de avisos (a cada 30 min) já diz o motivo
     }
-    $r = recibo_enviar_pendentes($pdo, 'enviarMensagemZApi', nome_empresa_config());
+    $r = recibo_enviar_pendentes($pdo, 'enviarDocumentoZApi', nome_empresa_config(), recibo_rodape(cobranca_config()));
     if ($r['enviados'] + $r['falhas'] > 0) {
         cron_log("recibos: {$r['enviados']} enviados, {$r['falhas']} falhas");
     }

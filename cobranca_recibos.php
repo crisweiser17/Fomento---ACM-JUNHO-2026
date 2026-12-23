@@ -1,6 +1,7 @@
 <?php
 /**
- * Recibo por WhatsApp (Z-API) da parcela de empréstimo quitada, enviado pelo cron a cada 5 min.
+ * Recibo em PDF por WhatsApp (Z-API) da parcela de empréstimo quitada, enviado pelo cron a cada 5 min.
+ * O texto do recibo vai como legenda do PDF (recibo_pdf.php).
  * Pega baixa pelo Pix (cron, página do cliente, botão) e baixa manual num caminho só, fora da requisição.
  * Só baixas das últimas RECIBO_JANELA_HORAS: parcelas importadas do Danilinho não têm baixa_em e nunca recebem.
  * recibo_enviado_em só é marcado depois de HTTP 200; falhou, tenta de novo até RECIBO_MAX_TENTATIVAS.
@@ -9,6 +10,7 @@
 require_once __DIR__ . '/cobranca_dados.php';
 require_once __DIR__ . '/cobranca_mensagens.php';
 require_once __DIR__ . '/whatsapp_helpers.php';
+require_once __DIR__ . '/recibo_pdf.php';
 
 const RECIBO_JANELA_HORAS = 48;
 const RECIBO_MAX_TENTATIVAS = 3;
@@ -25,9 +27,26 @@ function recibo_planejar(array $linhas, string $empresa): array
         $plano[] = ['id' => (int) $l['id'], 'telefone' => $tel, 'mensagem' => mensagem_recibo_parcela([
             'nome' => $l['devedor_nome'], 'empresa' => $empresa, 'numero' => $l['numero_parcela'], 'total' => $l['total_parcelas'],
             'valor_pago' => (float) $l['valor_recebido'], 'data' => (string) $l['data_recebimento'], 'forma' => $l['forma_recebimento'],
-        ])];
+        ]),
+            'arquivo' => "Recibo_Parcela_{$l['numero_parcela']}-{$l['total_parcelas']}.pdf",
+            'recibo' => [
+                'nome' => (string) $l['devedor_nome'], 'parcela' => "Parcela {$l['numero_parcela']}/{$l['total_parcelas']}",
+                'valor' => moeda_br((float) $l['valor_recebido']), 'data' => data_br((string) $l['data_recebimento']),
+                'forma' => (string) ($l['forma_recebimento'] ?? ''),
+            ],
+        ];
     }
     return $plano;
+}
+
+/** Rodapé do PDF com os dados da empresa de Configurações (só o que estiver preenchido). */
+function recibo_rodape(array $cfg): string
+{
+    $partes = array_filter([
+        trim((string) ($cfg['empresa_documento'] ?? '')) !== '' ? 'CNPJ ' . trim($cfg['empresa_documento']) : '',
+        telefone_formatado($cfg['empresa_whatsapp'] ?? null),
+    ]);
+    return $partes ? implode(' · ', $partes) : 'Recibo digital';
 }
 
 /** Parcelas de empréstimo quitadas há pouco (Pix ou manual) ainda sem recibo. */
@@ -48,16 +67,18 @@ function recibo_buscar_pendentes(PDO $pdo): array
 }
 
 /**
- * Envia os recibos pendentes. $enviar(telefone, mensagem) => ['http_code'=>..,'body'=>..] (Z-API por padrão).
+ * Envia os recibos pendentes. $enviar(telefone, pdf, nomeArquivo, legenda) => ['http_code'=>..,'body'=>..]
+ * (enviarDocumentoZApi por padrão).
  * @return array{enviados:int, falhas:int}
  */
-function recibo_enviar_pendentes(PDO $pdo, callable $enviar, string $empresa): array
+function recibo_enviar_pendentes(PDO $pdo, callable $enviar, string $empresa, string $rodape): array
 {
     $log = $pdo->prepare("INSERT INTO whatsapp_envios (recebivel_id, telefone, tipo, http_code, resposta, mensagem) VALUES (?, ?, 'auto_recibo', ?, ?, ?)");
     $marcar = $pdo->prepare("UPDATE recebiveis SET recibo_enviado_em = NOW() WHERE id = ? AND recibo_enviado_em IS NULL");
     $out = ['enviados' => 0, 'falhas' => 0];
     foreach (recibo_planejar(recibo_buscar_pendentes($pdo), $empresa) as $envio) {
-        $res = $enviar($envio['telefone'], $envio['mensagem']);
+        $pdf = recibo_pdf($envio['recibo'] + ['empresa' => $empresa, 'rodape' => $rodape]);
+        $res = $enviar($envio['telefone'], $pdf, $envio['arquivo'], $envio['mensagem']);
         $ok = (int) $res['http_code'] === 200;
         $log->execute([$envio['id'], $envio['telefone'], (int) $res['http_code'], mb_substr((string) ($res['error'] ?? $res['body']), 0, 500), $envio['mensagem']]);
         if ($ok) {
