@@ -39,3 +39,6 @@ confere('carteira em dia: nada atrasado', [0.0, 0, []], [$vazio['atrasado']['tot
 confere('dia relativo: hoje', 'Hoje', home_dia_relativo('2026-12-22', '2026-12-22'));
 confere('dia relativo: amanha', 'Amanhã', home_dia_relativo('2026-12-23', '2026-12-22'));
 confere('dia relativo: dia da semana', 'sáb 26/12', home_dia_relativo('2026-12-26', '2026-12-22'));
+confere('dia relativo: ontem (ultimos recebimentos)', 'Ontem', home_dia_relativo('2026-12-21', '2026-12-22'));
+confere('dia relativo: dia passado', 'sex 18/12', home_dia_relativo('2026-12-18', '2026-12-22'));
+confere('dia relativo: aceita data com hora', 'Ontem', home_dia_relativo('2026-12-21 00:00:00', '2026-12-22'));

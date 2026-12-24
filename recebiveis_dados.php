@@ -32,6 +32,7 @@ const RECEBIVEIS_ORDENS = [
     'sacado_nome'     => 'sacado_nome',
     'valor_original'  => 'r.valor_original',
     'operacao_id'     => 'r.operacao_id',
+    'data_recebimento' => 'r.data_recebimento',
 ];
 // Links antigos (Home, Cobrança, favoritos) usavam ?quick_filter=
 const RECEBIVEIS_QUICK_FILTER = [
@@ -81,7 +82,8 @@ function recebiveis_filtros(array $get): array
         'search'      => $busca,
         'data_inicio' => $ini,
         'data_fim'    => $fim,
-        'sort'        => isset(RECEBIVEIS_ORDENS[$sort]) ? $sort : 'data_vencimento',
+        // Recebidos abre pelo que entrou por último; as outras pelo vencimento
+        'sort'        => isset(RECEBIVEIS_ORDENS[$sort]) ? $sort : ($aba === 'recebidos' ? 'data_recebimento' : 'data_vencimento'),
         // sem escolha: "A receber" do mais antigo; as outras abas do mais recente
         'dir'         => in_array($get['dir'] ?? '', ['asc', 'desc'], true) ? $get['dir'] : ($aba === 'receber' ? 'asc' : 'desc'),
         'page'        => max(1, (int) ($get['page'] ?? 1)),
@@ -138,7 +140,8 @@ function recebiveis_where(array $f, bool $comAba = true): array
 
 function recebiveis_ordem_sql(array $f): string
 {
-    return RECEBIVEIS_ORDENS[$f['sort']] . ' ' . strtoupper($f['dir']) . ', r.id ASC';
+    $dir = strtoupper($f['dir']);
+    return RECEBIVEIS_ORDENS[$f['sort']] . " $dir, r.id $dir";
 }
 
 function recebiveis_dias(string $vencimento, string $hoje): int

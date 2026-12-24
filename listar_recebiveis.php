@@ -111,6 +111,14 @@ function linkOrdem(array $f, string $col, string $rotulo): string
     return '<a class="ord' . ($ativa ? ' ativa' : '') . '" href="' . htmlspecialchars(urlRec($f, ['sort' => $col, 'dir' => $dir])) . '">' . $rotulo . $seta . '</a>';
 }
 
+/** Aba Recebidos: o dia em que entrou na frente, vencimento e quem deu baixa embaixo. */
+function recebidoHtml(array $r): string
+{
+    $baixa = recebiveis_baixa_texto($r);
+    return '<div>' . dataBr($r['data_recebimento']) . '</div><span class="rel">venc. ' . dataBr($r['data_vencimento']) . '</span>'
+        . ($baixa !== '' ? '<span class="rel quem">' . htmlspecialchars($baixa) . '</span>' : '');
+}
+
 function prazoHtml(array $r, string $hoje): string
 {
     $st = $r['status_real'];
@@ -346,7 +354,7 @@ require_once 'head.php';
 
         <nav class="pasta-abas" aria-label="Situação das parcelas">
             <?php foreach ($ABAS_TELA as $k => [$icone, $titulo]): ?>
-                <a class="pasta-aba <?php echo $f['aba'] === $k ? 'ativa' : ''; ?>" href="<?php echo htmlspecialchars(urlRec($f, ['aba' => $k, 'prazo' => '', 'situacao' => '', 'sort' => 'data_vencimento', 'dir' => ''])); ?>" <?php echo $f['aba'] === $k ? 'aria-current="page"' : ''; ?>>
+                <a class="pasta-aba <?php echo $f['aba'] === $k ? 'ativa' : ''; ?>" href="<?php echo htmlspecialchars(urlRec($f, ['aba' => $k, 'prazo' => '', 'situacao' => '', 'sort' => '', 'dir' => ''])); ?>" <?php echo $f['aba'] === $k ? 'aria-current="page"' : ''; ?>>
                     <i class="bi <?php echo $icone; ?>"></i>
                     <div>
                         <div class="t"><?php echo $titulo; ?></div>
@@ -479,7 +487,7 @@ require_once 'head.php';
                     <thead>
                         <tr>
                             <th class="c-ck"><?php if (in_array($f['aba'], ['receber', 'todos'], true)): ?><input class="form-check-input" type="checkbox" id="recSelectAll" aria-label="Selecionar todas as parcelas em aberto desta página"><?php endif; ?></th>
-                            <th class="c-venc"><?php echo linkOrdem($f, 'data_vencimento', 'Vencimento'); ?></th>
+                            <th class="c-venc"><?php echo $f['aba'] === 'recebidos' ? linkOrdem($f, 'data_recebimento', 'Recebido em') : linkOrdem($f, 'data_vencimento', 'Vencimento'); ?></th>
                             <th><?php echo linkOrdem($f, 'sacado_nome', 'Devedor'); ?> e <?php echo linkOrdem($f, 'operacao_id', 'operação'); ?></th>
                             <th class="c-valor"><?php echo linkOrdem($f, 'valor_original', 'Valor'); ?></th>
                             <th class="c-acoes"><span class="visually-hidden">Ações</span></th>
@@ -507,7 +515,7 @@ require_once 'head.php';
                         <?php endif; ?>
                         <tr id="recebivel-row-<?php echo (int) $r['id']; ?>">
                             <td class="c-ck"><?php if ($aberto): ?><input class="form-check-input rec-select" type="checkbox" data-id="<?php echo (int) $r['id']; ?>" aria-label="Selecionar parcela <?php echo (int) $r['id']; ?>"><?php endif; ?></td>
-                            <td class="c-venc"><div><?php echo $reprog(dataBr($r['data_vencimento'])); ?></div><?php echo prazoHtml($r, $hoje); ?></td>
+                            <td class="c-venc"><?php if ($f['aba'] === 'recebidos'): echo recebidoHtml($r); else: ?><div><?php echo $reprog(dataBr($r['data_vencimento'])); ?></div><?php echo prazoHtml($r, $hoje); endif; ?></td>
                             <td class="c-quem">
                                 <div class="rec-nome"><?php echo htmlspecialchars($r['sacado_nome'] ?? '—'); ?><?php echo etiquetaHtml($r); ?></div>
                                 <div class="rec-sub">

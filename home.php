@@ -1,5 +1,5 @@
 <?php require_once 'auth_check.php'; ?><?php
-// Home: o que fazer hoje. Atrasado (por devedor) → vence em 7 dias → atalhos. Dados: home_dados.php
+// Home: o que fazer hoje. Atrasado (por devedor) → vence em 7 dias → o que entrou por último → atalhos. Dados: home_dados.php
 require_once 'db_connection.php';
 require_once 'home_dados.php';
 require_once 'leads_dados.php';
@@ -26,6 +26,14 @@ try {
     $erroDados = true;
     $resumo = home_resumo([], [], $hoje);
     $aVencer = ['qtd' => 0, 'total' => 0.0];
+}
+
+// Consulta à parte: se falhar, a home segue sem o bloco
+$recebimentos = null;
+try {
+    $recebimentos = home_ultimos_recebimentos($pdo);
+} catch (Throwable $e) {
+    error_log('home.php recebimentos: ' . $e->getMessage());
 }
 
 $leadsAtivos = null;
@@ -110,6 +118,7 @@ require_once 'head.php';
         .home-row .ctx a { color: inherit; }
         .home-row .val { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
         .home-row .val.loss { color: var(--app-danger); }
+        .home-row .val.gain { color: var(--app-profit); }
         .home-row .act form { margin: 0; }
         .home-grp-foot { padding: 10px 16px; font-size: .85rem; }
         .home-vazio { padding: 16px; color: var(--app-neutral); }
@@ -121,6 +130,11 @@ require_once 'head.php';
         .home-side a:hover { background: var(--app-surface-2); }
         .home-side a > i { color: var(--app-info); width: 18px; }
         .home-side .status-pill { margin-left: auto; }
+        .home-lado .home-side { margin-bottom: var(--app-gap); }
+        /* coluna estreita: valor ao lado do nome, dia embaixo */
+        .home-lado .home-row { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 14px; }
+        .home-lado .home-row .act { grid-column: 1; grid-row: 2; }
+        .home-lado .home-row .val { grid-column: 2; grid-row: 1; }
 
         @media (max-width: 991.98px) {
             .home-body { grid-template-columns: 1fr; }
@@ -237,17 +251,50 @@ require_once 'head.php';
                 </section>
             </div>
 
-            <nav class="home-side" aria-label="Atalhos">
-                <h2>Ir para</h2>
-                <?php foreach ($atalhos as $a): ?>
-                    <a href="<?php echo $a['url']; ?>">
-                        <i class="bi <?php echo $a['icon']; ?>"></i> <?php echo $a['label']; ?>
-                        <?php if (!empty($a['n'])): ?>
-                            <span class="status-pill <?php echo $a['tom'] === 'danger' ? 's-problema' : 's-neutro'; ?>"><?php echo (int) $a['n']; ?></span>
-                        <?php endif; ?>
-                    </a>
-                <?php endforeach; ?>
-            </nav>
+            <div class="home-lado">
+                <nav class="home-side" aria-label="Atalhos">
+                    <h2>Ir para</h2>
+                    <?php foreach ($atalhos as $a): ?>
+                        <a href="<?php echo $a['url']; ?>">
+                            <i class="bi <?php echo $a['icon']; ?>"></i> <?php echo $a['label']; ?>
+                            <?php if (!empty($a['n'])): ?>
+                                <span class="status-pill <?php echo $a['tom'] === 'danger' ? 's-problema' : 's-neutro'; ?>"><?php echo (int) $a['n']; ?></span>
+                            <?php endif; ?>
+                        </a>
+                    <?php endforeach; ?>
+                </nav>
+
+                <?php if ($recebimentos !== null): ?>
+                <section class="home-grp">
+                    <div class="home-grp-h">
+                        <span class="t"><i class="bi bi-check-circle me-1"></i> Últimos recebimentos</span>
+                        <span class="hint">o mais recente primeiro</span>
+                    </div>
+                    <?php if (!$recebimentos): ?>
+                        <div class="home-vazio">Nenhum pagamento recebido ainda.</div>
+                    <?php endif; ?>
+                    <?php foreach ($recebimentos as $r): ?>
+                        <div class="home-row">
+                            <div>
+                                <div class="who"><?php echo homeCliente((int) ($r['sacado_id'] ?? 0), $r['devedor_nome'] ?? null); ?></div>
+                                <div class="ctx">
+                                    <?php echo $r['baixa_por'] === 'pix' ? 'Pix automático' : htmlspecialchars($r['forma_recebimento'] ?: 'baixa manual'); ?>
+                                    · <a href="detalhes_operacao.php?id=<?php echo (int) $r['operacao_id']; ?>">op <?php echo (int) $r['operacao_id']; ?></a>
+                                    · parcela <?php echo (int) $r['numero_parcela']; ?>/<?php echo (int) $r['total_parcelas']; ?>
+                                </div>
+                            </div>
+                            <div class="act">
+                                <span class="status-pill <?php echo substr($r['data_recebimento'], 0, 10) === $hoje ? 's-recebido' : 's-neutro'; ?>"><?php echo home_dia_relativo($r['data_recebimento'], $hoje); ?></span>
+                            </div>
+                            <div class="val gain"><?php echo homeMoeda((float) $r['valor_pago']); ?></div>
+                        </div>
+                    <?php endforeach; ?>
+                    <?php if ($recebimentos): ?>
+                        <div class="home-grp-foot"><a href="listar_recebiveis.php?aba=recebidos">Ver todos os recebidos <i class="bi bi-arrow-right"></i></a></div>
+                    <?php endif; ?>
+                </section>
+                <?php endif; ?>
+            </div>
         </div>
 
     </div>

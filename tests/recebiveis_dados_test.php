@@ -17,6 +17,10 @@ confere('link antigo: inadimplentes = atrasadas', 'atrasadas', recebiveis_filtro
 confere('link antigo: recebidos', 'recebidos', recebiveis_filtros(['quick_filter' => 'recebidos'])['aba']);
 confere('ordenacao fora da lista cai no vencimento', 'data_vencimento', recebiveis_filtros(['sort' => 'r.id; DROP'])['sort']);
 confere('recebidos: mais recente primeiro', 'desc', recebiveis_filtros(['aba' => 'recebidos'])['dir']);
+confere('recebidos: ordem padrao pela data em que entrou', 'data_recebimento', recebiveis_filtros(['aba' => 'recebidos'])['sort']);
+confere('recebidos: ultimo pago no topo, empate pelo lancamento mais novo', 'r.data_recebimento DESC, r.id DESC', recebiveis_ordem_sql(recebiveis_filtros(['aba' => 'recebidos'])));
+confere('recebidos: ainda da para ordenar por vencimento', 'data_vencimento', recebiveis_filtros(['aba' => 'recebidos', 'sort' => 'data_vencimento'])['sort']);
+confere('perdas seguem por vencimento', 'data_vencimento', recebiveis_filtros(['aba' => 'perdas'])['sort']);
 [, $pv] = recebiveis_where(recebiveis_filtros(['search' => '1.020,01']));
 confere('busca por valor em pt-BR', '%1020.01%', $pv[':busca_valor']);
 [, $pv] = recebiveis_where(recebiveis_filtros(['search' => '1020.01']));
