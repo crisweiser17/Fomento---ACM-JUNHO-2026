@@ -5,6 +5,8 @@ require_once 'funcoes_compensacao.php';
 require_once 'funcoes_calculo_central.php';
 require_once 'functions.php';
 require_once 'recebiveis_dados.php';
+require_once 'cobranca_botoes.php'; // botao_whatsapp
+require_once 'pix_cobranca.php'; // pix_status_cobravel
 
 // Recebíveis = o livro das parcelas: o que falta entrar, o que já entrou e o que virou perda.
 // Quem cobrar hoje fica na Cobrança; aqui é achar a parcela, ver a situação e dar baixa.
@@ -55,7 +57,8 @@ try {
 
     $stmt = $pdo->prepare("SELECT r.*, o.tipo_operacao, o.tipo_pagamento, u.email AS baixa_usuario,
                 COALESCE(s.empresa, s.nome) AS cedente_nome,
-                COALESCE(sac.empresa, sac.nome) AS sacado_nome
+                COALESCE(sac.empresa, sac.nome) AS sacado_nome,
+                COALESCE(NULLIF(sac.whatsapp, ''), sac.telefone) AS telefone_cobranca
             $fromSql $whereSql
             ORDER BY " . recebiveis_ordem_sql($f) . "
             LIMIT {$f['per_page']} OFFSET {$offset}");
@@ -182,7 +185,7 @@ function etiquetaStatusHtml(array $r): string
     return '';
 }
 
-/** Botão "Recebido" (para o que está aberto) + menu ⋯ com o resto. */
+/** WhatsApp (cobrança com Pix) + botão "Recebido" (para o que está aberto) + menu ⋯ com o resto. */
 function acoesHtml(array $r, float $valorReceber, string $hoje): string
 {
     $id = (int) $r['id'];
@@ -211,8 +214,9 @@ function acoesHtml(array $r, float $valorReceber, string $hoje): string
     }
     $itens[] = ($itens ? '<div class="dropdown-divider"></div>' : '') . '<a class="dropdown-item" href="detalhes_operacao.php?id=' . (int) $r['operacao_id'] . '"><i class="bi bi-box-arrow-up-right"></i> Ver operação ' . (int) $r['operacao_id'] . '</a>';
 
+    $zap = pix_status_cobravel((string) $r['status']) ? botao_whatsapp('recebivel_id', $id, $r['telefone_cobranca'] ?? null, '', (int) $r['sacado_id']) : '';
     $btn = $aberto ? '<button type="button" ' . str_replace('dropdown-item', 'btn btn-sm btn-outline-success btn-receber', $receber) . '><i class="bi bi-check-lg"></i> Recebido</button>' : '';
-    return $btn . '<div class="dropdown"><button type="button" class="btn btn-sm btn-light btn-mais" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Mais ações da parcela ' . $id . '"><i class="bi bi-three-dots"></i></button>'
+    return $zap . $btn . '<div class="dropdown"><button type="button" class="btn btn-sm btn-light btn-mais" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Mais ações da parcela ' . $id . '"><i class="bi bi-three-dots"></i></button>'
         . '<div class="dropdown-menu dropdown-menu-end">' . implode('', $itens) . '</div></div>';
 }
 
