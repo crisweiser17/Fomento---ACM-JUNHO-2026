@@ -14,6 +14,7 @@ confere('safra: % em dia sobre as vencidas', 60.0, $jun['pct_em_dia']);
 confere('safra: % com atraso', 20.0, $jun['pct_atrasadas']);
 confere('safra: % renovadas', 10.0, $jun['pct_renovadas']);
 confere('safra: % perdidas entre as vencidas', 10.0, $jun['pct_perdidas']);
+confere('safra: pagas = em dia + com atraso (renovada nao e dinheiro)', 80.0, $jun['pct_pagas']);
 confere('safra: perdido sobre o liberado', 25.0, $jun['pct_perdido']);
 confere('safra: alerta de perda alta', 'alta', $jun['nivel_perda']);
 confere('safra recente com poucas vencidas fica marcada', true, $s[0]['comecando']);

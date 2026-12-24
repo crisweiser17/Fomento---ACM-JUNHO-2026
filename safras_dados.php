@@ -33,6 +33,8 @@ function safras_montar(array $parcelas, array $liberadoPorMes): array
             'liberado' => $liberado,
             'pct_em_dia' => $pct((float) $s['em_dia'], $vencidas),
             'pct_atrasadas' => $pct((float) $s['atrasadas'], $vencidas),
+            // pago em dinheiro; renovada fica fora (quitada com empréstimo novo)
+            'pct_pagas' => $pct((float) $s['em_dia'] + (float) $s['atrasadas'], $vencidas),
             'pct_renovadas' => $pct((float) $s['renovadas'], $vencidas),
             'pct_abertas' => $pct((float) $s['abertas'], $vencidas),
             'pct_perdidas' => $pct((float) $s['perdidas'], $vencidas),

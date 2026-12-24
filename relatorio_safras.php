@@ -45,6 +45,12 @@ require_once 'head.php';
         .sf-table th small { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: .72rem; }
         .sf-table th:first-child, .sf-table td:first-child, .sf-table .sf-barcell { text-align: left; }
         .sf-barcell { width: 42%; }
+        .sf-barlinha { display: flex; align-items: center; gap: 10px; }
+        .sf-barlinha .sf-bar { flex: 1; }
+        .sf-pago { min-width: 5.5em; text-align: right; font-weight: 700; line-height: 1.1; }
+        .sf-pago-h { min-width: 7em; text-align: right; }
+        @media (min-width: 768px) { .sf-pago small { display: none; } } /* o título da coluna já diz */
+        .sf-pago small { display: block; font-weight: 400; font-size: .7rem; color: var(--neutral); }
         .sf-bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; background: var(--app-border); }
         .sf-bar i { display: block; height: 100%; }
         .sf-bartxt { font-size: .74rem; color: var(--neutral); margin-top: 3px; white-space: normal; }
@@ -109,6 +115,7 @@ require_once 'head.php';
                 <p class="sf-ler">Cada barra são as parcelas daquele mês que já chegaram no dia de pagar (100%), separadas pelo que aconteceu com elas.
                     Prejuízo é o que virou perda, em % do valor emprestado no mês: até <?php echo number_format(SAFRAS_PERDA_ATENCAO, 0); ?>% verde,
                     até <?php echo number_format(SAFRAS_PERDA_ALTA, 0); ?>% amarelo, acima disso vermelho.
+                    Mês "ainda no começo" (em cinza): menos de <?php echo (int) (SAFRAS_COMECANDO * 100); ?>% das parcelas venceram, os números ainda vão mudar.
                     Clique no mês, em "devendo", em "perda" ou no prejuízo para ver as parcelas.</p>
                 <div class="sf-leg" aria-hidden="true">
                     <?php foreach ($FAIXAS as [, $legenda, , $classe]): ?><span><i class="<?php echo $classe; ?>"></i><?php echo $legenda; ?></span><?php endforeach; ?>
@@ -119,7 +126,7 @@ require_once 'head.php';
                             <th>Mês do empréstimo</th>
                             <th>Emprestado</th>
                             <th>Parcelas<small>que já venceram</small></th>
-                            <th class="sf-barcell">Como essas parcelas terminaram</th>
+                            <th class="sf-barcell"><div class="sf-barlinha"><span class="flex-grow-1">Como essas parcelas terminaram</span><span class="sf-pago-h">Pagas<small>em dia + atraso</small></span></div></th>
                             <th>Prejuízo<small>R$ e % do emprestado</small></th>
                         </tr>
                     </thead>
@@ -140,8 +147,11 @@ require_once 'head.php';
                                     : '<a href="' . htmlspecialchars($linkMes($s['mes'], $f[5])) . '">' . htmlspecialchars($pctBarra($s[$f[0]]) . ' ' . $f[2]) . '</a>', $partes));
                                 ?>
                                 <?php if ((int) $s['vencidas'] > 0): ?>
+                                    <div class="sf-barlinha">
                                     <div class="sf-bar" role="img" aria-label="<?php echo htmlspecialchars($texto); ?>">
                                         <?php foreach ($partes as [$campo, $legenda, , $classe, $qtd]): $n = (int) $s[$qtd]; ?><i class="<?php echo $classe; ?>" style="width: <?php echo (float) $s[$campo]; ?>%" title="<?php echo $legenda . ': ' . $n . ' parcela' . ($n === 1 ? '' : 's'); ?>"></i><?php endforeach; ?>
+                                    </div>
+                                    <div class="sf-pago" title="Pagas em dia + pagas com atraso"><?php echo $pct($s['pct_pagas']); ?><small>pagas</small></div>
                                     </div>
                                     <div class="sf-bartxt"><?php echo $textoHtml; ?></div>
                                 <?php else: ?>
@@ -160,9 +170,6 @@ require_once 'head.php';
                 <?php endif; ?>
             </div>
         </section>
-        <p class="small text-muted px-1 mb-4">
-            Mês "ainda no começo": menos de <?php echo (int) (SAFRAS_COMECANDO * 100); ?>% das parcelas venceram, então os números ainda vão mudar.
-        </p>
 
         <section class="section-card mb-4">
             <div class="section-head">
