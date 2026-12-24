@@ -1,6 +1,7 @@
 <?php
 require_once 'auth_check.php';
 require_once 'db_connection.php';
+require_once 'csrf.php';
 require_once 'ui_helpers.php';
 
 $message = '';
@@ -209,10 +210,9 @@ require_once 'head.php';
                                                 <i class="bi bi-key-fill"></i>
                                             </a>
                                             <?php if (!$isMe): ?>
-                                                <a href="excluir_usuario.php?id=<?php echo (int)$u['id']; ?>" class="btn-ico danger" title="Excluir usuário"
-                                                   data-confirm="Tem certeza que deseja excluir este usuário?">
-                                                    <i class="bi bi-trash3-fill"></i>
-                                                </a>
+                                                <form method="POST" action="excluir_usuario.php" class="d-inline-flex m-0"><?php echo csrf_field(); ?><input type="hidden" name="id" value="<?php echo (int)$u['id']; ?>">
+                                                    <button type="submit" class="btn-ico danger" title="Excluir usuário" aria-label="Excluir usuário"
+                                                            data-confirm="Tem certeza que deseja excluir este usuário?"><i class="bi bi-trash3-fill"></i></button></form>
                                             <?php else: ?>
                                                 <button class="btn-ico" disabled title="Você não pode excluir a si mesmo">
                                                     <i class="bi bi-trash3-fill"></i>

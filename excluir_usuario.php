@@ -1,8 +1,15 @@
 <?php
 require_once 'auth_check.php';
 require_once 'db_connection.php';
+require_once 'csrf.php';
 
-$id = isset($_GET['id']) ? filter_var($_GET['id'], FILTER_VALIDATE_INT) : null;
+// Só por POST com token: link GET podia ser disparado por outra página com a sessão aberta
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_valido()) {
+    header("Location: listar_usuarios.php?status=error&msg=" . urlencode("Sessão expirada. Recarregue a página e tente de novo."));
+    exit;
+}
+
+$id = isset($_POST['id']) ? filter_var($_POST['id'], FILTER_VALIDATE_INT) : null;
 
 if (!$id) {
     header("Location: listar_usuarios.php?status=error&msg=" . urlencode("ID de usuário inválido."));

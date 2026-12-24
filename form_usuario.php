@@ -1,6 +1,7 @@
 <?php
 require_once 'auth_check.php';
 require_once 'db_connection.php';
+require_once 'csrf.php';
 
 $id = isset($_GET['id']) ? filter_var($_GET['id'], FILTER_VALIDATE_INT) : null;
 $usuario = null;
@@ -39,6 +40,7 @@ require_once 'head.php';
                     </div>
                     <div class="card-body">
                         <form action="salvar_usuario.php" method="POST" id="formUsuario" data-no-loading="1">
+                            <?php echo csrf_field(); ?>
                             <?php if ($is_edit): ?>
                                 <input type="hidden" name="id" value="<?php echo htmlspecialchars($usuario['id']); ?>">
                             <?php endif; ?>
