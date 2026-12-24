@@ -24,13 +24,13 @@ $pctBarra = static fn($v) => $v > 0 && $v < 0.5 ? '<1%' : $pct($v); // "0% deven
 $meses = [1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 $mesTxt = static fn(string $ym) => $meses[(int) substr($ym, 5, 2)] . '/' . substr($ym, 2, 2);
 $NIVEL = ['baixa' => 'sf-ok', 'atencao' => 'sf-warn', 'alta' => 'sf-bad'];
-// Pedaços da barra de cada mês, na ordem do melhor para o pior desfecho: [campo do %, legenda, texto curto, classe]
+// Pedaços da barra de cada mês, na ordem do melhor para o pior desfecho: [campo do %, legenda, texto curto, classe, campo da quantidade]
 $FAIXAS = [
-    ['pct_em_dia', 'Pagas em dia', 'em dia', 'f-dia'],
-    ['pct_atrasadas', 'Pagas com atraso', 'com atraso', 'f-atraso'],
-    ['pct_renovadas', 'Renovadas', 'renovadas', 'f-renov'],
-    ['pct_abertas', 'Ainda devendo', 'devendo', 'f-aberto'],
-    ['pct_perdidas', 'Viraram perda', 'perda', 'f-perda'],
+    ['pct_em_dia', 'Pagas em dia', 'em dia', 'f-dia', 'em_dia'],
+    ['pct_atrasadas', 'Pagas com atraso', 'com atraso', 'f-atraso', 'atrasadas'],
+    ['pct_renovadas', 'Renovadas', 'renovadas', 'f-renov', 'renovadas'],
+    ['pct_abertas', 'Ainda devendo', 'devendo', 'f-aberto', 'abertas'],
+    ['pct_perdidas', 'Viraram perda', 'perda', 'f-perda', 'perdidas'],
 ];
 
 $pageTitle = 'Safras e cobrança';
@@ -130,7 +130,7 @@ require_once 'head.php';
                                 ?>
                                 <?php if ((int) $s['vencidas'] > 0): ?>
                                     <div class="sf-bar" role="img" aria-label="<?php echo htmlspecialchars($texto); ?>">
-                                        <?php foreach ($partes as [$campo, , , $classe]): ?><i class="<?php echo $classe; ?>" style="width: <?php echo (float) $s[$campo]; ?>%"></i><?php endforeach; ?>
+                                        <?php foreach ($partes as [$campo, $legenda, , $classe, $qtd]): $n = (int) $s[$qtd]; ?><i class="<?php echo $classe; ?>" style="width: <?php echo (float) $s[$campo]; ?>%" title="<?php echo $legenda . ': ' . $n . ' parcela' . ($n === 1 ? '' : 's'); ?>"></i><?php endforeach; ?>
                                     </div>
                                     <div class="sf-bartxt"><?php echo htmlspecialchars($texto); ?></div>
                                 <?php else: ?>
