@@ -6,7 +6,8 @@
  *   - Reconciliação Pix (baixa automática): toda execução
  *   - Avisos de cobrança por WhatsApp:       a cada 30 min, das 06h às 20h (quando a Z-API está configurada)
  *   - Recibo de parcela quitada por WhatsApp: toda execução (mesma chave dos avisos)
- *   - Limpeza do log de envios (> 30 dias):   toda execução
+ *   - Resumo diário para quem opera:          1x por dia a partir das 08h (número em Configurações)
+ *   - Limpeza do log de envios (> 400 dias):  toda execução
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -33,6 +34,7 @@ require_once dirname(__DIR__) . '/cobranca_automatica.php';
 require_once dirname(__DIR__) . '/zapi.php';
 require_once dirname(__DIR__) . '/cobranca_recibos.php';
 require_once dirname(__DIR__) . '/whatsapp_log.php';
+require_once dirname(__DIR__) . '/resumo_diario.php';
 
 function cron_log(string $msg): void
 {
@@ -89,9 +91,19 @@ cron_etapa('recibos_whatsapp', function () use ($pdo) {
     }
 });
 
+cron_etapa('resumo_diario', function () use ($pdo, $estado) {
+    if (!zapi_configurada()) {
+        return;
+    }
+    $r = resumo_enviar_se_hora($pdo, $estado . '/resumo.dia', 'enviarMensagemZApi', cobranca_config(), nome_empresa_config(), config_integracoes()['app_url']);
+    if ($r !== '') {
+        cron_log($r);
+    }
+});
+
 cron_etapa('limpar_log_whatsapp', function () use ($pdo) {
     $n = whatsapp_log_limpar($pdo);
     if ($n > 0) {
-        cron_log("log whatsapp: $n envios com mais de " . WHATSAPP_LOG_DIAS . ' dias apagados');
+        cron_log("log whatsapp: $n envios com mais de " . WHATSAPP_LOG_GUARDAR_DIAS . ' dias apagados');
     }
 });

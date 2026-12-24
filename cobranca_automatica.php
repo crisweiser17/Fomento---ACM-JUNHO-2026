@@ -1,10 +1,12 @@
 <?php
 /**
  * Avisos automáticos de cobrança por WhatsApp (Z-API), rodados pelo cron a cada 30 min.
+ *   - Vence amanhã: lembrete por parcela de empréstimo, 1x (o log auto_vespera com HTTP 200 é a marca).
  *   - Vence hoje: um aviso por parcela de empréstimo, 1x (flag alerta_dia_vencimento).
  *   - Vencidas: 1 mensagem por cliente com o resumo, só com a cobrança automática ligada
  *     (Configurações) ou cobrar_sempre na parcela. Todo dia ou só nos dias de atraso
- *     escolhidos (ex.: 1, 3, 5, 10). Perdas nunca são cobradas.
+ *     escolhidos (ex.: 1, 3, 5, 10). Perdas nunca são cobradas. Vencimento no sábado/domingo
+ *     só conta atraso a partir do dia útil seguinte (cobranca_dia_util).
  * Só entre o horário de início (Configurações, padrão 06h) e 20h. Flags só mudam depois de HTTP 200 da Z-API.
  * Teste: tests/cobranca_automatica_test.php
  */
@@ -76,6 +78,13 @@ function cobranca_passo_pendente(string $vencimento, ?string $ultimoAviso, strin
     return false;
 }
 
+/** Sábado/domingo => segunda seguinte; dia de semana fica igual. shortcut: não conhece feriados. */
+function cobranca_dia_util(string $ymd): string
+{
+    $semana = (int) date('N', strtotime($ymd));
+    return $semana >= 6 ? date('Y-m-d', strtotime($ymd . ' +' . (8 - $semana) . ' days')) : $ymd;
+}
+
 /** Chave geral dos avisos pelo WhatsApp (vence hoje + vencidas). Desligada até o sistema antigo sair do ar. */
 function cobranca_avisos_ligados(): bool
 {
@@ -92,9 +101,20 @@ function cobranca_automatica_ligada(): bool
  * Decide o que enviar (puro). Linhas vêm de cobranca_buscar_avisos().
  * @return array<int, array{tipo:string, telefone:string, mensagem:string, ids:int[]}>
  */
-function cobranca_planejar_avisos(array $venceHoje, array $vencidas, bool $automatica, string $empresa, callable $link, ?string $hoje = null, array $diasAtraso = []): array
+function cobranca_planejar_avisos(array $venceHoje, array $vencidas, bool $automatica, string $empresa, callable $link, ?string $hoje = null, array $diasAtraso = [], array $venceAmanha = []): array
 {
     $plano = [];
+    foreach ($venceAmanha as $l) {
+        $tel = whatsapp_telefone_envio($l['telefone_cobranca']);
+        if ($tel === '') {
+            continue;
+        }
+        $plano[] = ['tipo' => 'vespera', 'telefone' => $tel, 'ids' => [(int) $l['id']], 'mensagem' => mensagem_cobranca_parcela([
+            'nome' => $l['devedor_nome'], 'empresa' => $empresa, 'numero' => $l['numero_parcela'], 'total' => $l['total_parcelas'],
+            'vencimento' => $l['data_vencimento'], 'valor_original' => $l['valor_original'], 'valor_atual' => $l['valor_atual'],
+            'copia_cola' => '', 'link' => $link((int) $l['id']),
+        ], $hoje)];
+    }
     foreach ($venceHoje as $l) {
         $tel = whatsapp_telefone_envio($l['telefone_cobranca']);
         if ($tel === '') {
@@ -109,8 +129,9 @@ function cobranca_planejar_avisos(array $venceHoje, array $vencidas, bool $autom
 
     $dataHoje = $hoje ?? date('Y-m-d');
     $vezHoje = static fn($l) => !empty($l['cobrar_sempre']) || $diasAtraso === []
-        || cobranca_passo_pendente($l['data_vencimento'], $l['data_alerta'] ?? null, $dataHoje, $diasAtraso);
-    $elegiveis = array_filter($vencidas, static fn($l) => $automatica || !empty($l['cobrar_sempre']));
+        || cobranca_passo_pendente(cobranca_dia_util($l['data_vencimento']), $l['data_alerta'] ?? null, $dataHoje, $diasAtraso);
+    // venceu no fim de semana: só está atrasada depois do dia útil seguinte
+    $elegiveis = array_filter($vencidas, static fn($l) => ($automatica || !empty($l['cobrar_sempre'])) && cobranca_dia_util($l['data_vencimento']) < $dataHoje);
     foreach (cobranca_agrupar(array_values($elegiveis), 'sacado_id') as $g) {
         $tel = whatsapp_telefone_envio($g['linhas'][0]['telefone_cobranca']);
         // uma parcela no dia de cobrar leva todas as vencidas do cliente na mesma mensagem
@@ -127,7 +148,7 @@ function cobranca_planejar_avisos(array $venceHoje, array $vencidas, bool $autom
     return $plano;
 }
 
-/** [vence hoje ainda não avisadas, vencidas ainda não cobradas hoje] — só empréstimo. */
+/** [vence hoje ainda não avisadas, vencidas ainda não cobradas hoje, vence amanhã sem lembrete] — só empréstimo. */
 function cobranca_buscar_avisos(PDO $pdo): array
 {
     // valor_original aqui = saldo em aberto (contrato menos pagamentos parciais): é o que se cobra
@@ -141,13 +162,15 @@ function cobranca_buscar_avisos(PDO $pdo): array
              ORDER BY r.data_vencimento, r.id";
     $hoje = $pdo->query(sprintf($sql, "r.data_vencimento = CURDATE() AND (r.alerta_dia_vencimento IS NULL OR r.alerta_dia_vencimento < CURDATE())"))->fetchAll(PDO::FETCH_ASSOC);
     $vencidas = $pdo->query(sprintf($sql, "r.data_vencimento < CURDATE() AND (r.data_alerta IS NULL OR r.data_alerta < CURDATE())"))->fetchAll(PDO::FETCH_ASSOC);
+    $amanha = $pdo->query(sprintf($sql, "r.data_vencimento = CURDATE() + INTERVAL 1 DAY
+        AND NOT EXISTS (SELECT 1 FROM whatsapp_envios w WHERE w.recebivel_id = r.id AND w.tipo = 'auto_vespera' AND w.http_code = 200)"))->fetchAll(PDO::FETCH_ASSOC);
 
     $completar = static function (array $l): array {
         $l['valor_original'] = (float) $l['valor_original'];
         $l['valor_atual'] = (float) calcularValorCorrigido($l['valor_original'], $l['data_vencimento'])['valor_corrigido'];
         return $l;
     };
-    return [array_map($completar, $hoje), array_map($completar, $vencidas)];
+    return [array_map($completar, $hoje), array_map($completar, $vencidas), array_map($completar, $amanha)];
 }
 
 /**
@@ -160,8 +183,8 @@ function cobranca_enviar_avisos(PDO $pdo, callable $enviar, string $empresa, cal
     if (!cobranca_horario_permitido(date('H:i'), $inicio)) {
         return ['enviados' => 0, 'falhas' => 0, 'motivo' => 'fora do horário (' . $inicio . '–' . COBRANCA_HORA_FIM . ')'];
     }
-    [$hoje, $vencidas] = cobranca_buscar_avisos($pdo);
-    $plano = cobranca_planejar_avisos($hoje, $vencidas, cobranca_automatica_ligada(), $empresa, $link, null, cobranca_dias_atraso());
+    [$hoje, $vencidas, $amanha] = cobranca_buscar_avisos($pdo);
+    $plano = cobranca_planejar_avisos($hoje, $vencidas, cobranca_automatica_ligada(), $empresa, $link, null, cobranca_dias_atraso(), $amanha);
 
     $log = $pdo->prepare("INSERT INTO whatsapp_envios (recebivel_id, telefone, tipo, http_code, resposta, mensagem) VALUES (?, ?, ?, ?, ?, ?)");
     $out = ['enviados' => 0, 'falhas' => 0, 'motivo' => ''];
@@ -175,12 +198,15 @@ function cobranca_enviar_avisos(PDO $pdo, callable $enviar, string $empresa, cal
             $out['falhas']++;
             continue;
         }
+        $out['enviados']++;
+        if ($envio['tipo'] === 'vespera') {
+            continue; // a marca do lembrete é a própria linha no log
+        }
         $marcas = implode(',', array_fill(0, count($envio['ids']), '?'));
         $sql = $envio['tipo'] === 'vencimento'
             ? "UPDATE recebiveis SET alerta_dia_vencimento = CURDATE() WHERE id IN ($marcas)"
             : "UPDATE recebiveis SET data_alerta = CURDATE(), cobrar_sempre = 0 WHERE id IN ($marcas)";
         $pdo->prepare($sql)->execute($envio['ids']);
-        $out['enviados']++;
     }
     return $out;
 }

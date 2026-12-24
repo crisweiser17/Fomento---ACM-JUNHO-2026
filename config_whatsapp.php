@@ -176,7 +176,7 @@ require_once 'head.php';
             <?php endforeach; ?>
             <p class="text-muted small mt-3 mb-0">
                 <?php echo count($envios) >= WHATSAPP_LOG_LIMITE ? 'Mostrando os ' . WHATSAPP_LOG_LIMITE . ' envios mais recentes. ' : ''; ?>
-                Envios com mais de <?php echo WHATSAPP_LOG_DIAS; ?> dias são apagados sozinhos.
+                Envios com mais de <?php echo WHATSAPP_LOG_GUARDAR_DIAS; ?> dias são apagados sozinhos.
             </p>
         </div>
     </div>

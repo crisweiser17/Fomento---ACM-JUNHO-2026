@@ -62,6 +62,7 @@ $menuAtivo = static fn(string $grupo): string => $menuAceso === $grupo ? ' activ
           <ul class="dropdown-menu dropdown-menu-dark">
             <li><a class="dropdown-item" href="dashboard_financeiro.php">Relatório geral</a></li>
             <li><a class="dropdown-item" href="fechamento.php">Fechamento mensal</a></li>
+            <li><a class="dropdown-item" href="relatorio_safras.php">Safras e cobrança</a></li>
             <li><a class="dropdown-item" href="relatorio_leads.php">Funil de leads</a></li>
           </ul>
         </li>

@@ -27,3 +27,13 @@ confere('relacao fora da lista vira Outro', 'Outro', $lista[0]['relacao']);
 
 [, $erro] = normalizarParentes([['nome' => 'A', 'telefone' => '1234']]);
 confere('telefone incompleto da erro', true, is_string($erro) && strpos($erro, 'telefone') !== false);
+
+// Contato de referência: obrigatório no cadastro novo de pessoa física (cliente que some)
+$comTel = [['nome' => 'Maria', 'telefone' => '19998887777']];
+$semTel = [['nome' => 'Maria', 'telefone' => null]];
+confere('referencia: PF novo sem ninguem bloqueia', true, is_string(parentes_erro_referencia([], true, true)));
+confere('referencia: PF novo com parente sem telefone bloqueia', true, is_string(parentes_erro_referencia($semTel, true, true)));
+confere('referencia: PF novo com telefone passa', null, parentes_erro_referencia($comTel, true, true));
+confere('referencia: edicao de cliente antigo nao trava', null, parentes_erro_referencia([], true, false));
+confere('referencia: PJ nao exige', null, parentes_erro_referencia([], false, true));
+confere('referencia: falta em quem ja existe vira aviso', true, parentes_falta_referencia($semTel) && !parentes_falta_referencia($comTel));

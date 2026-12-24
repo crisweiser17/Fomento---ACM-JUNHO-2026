@@ -49,6 +49,24 @@ function normalizarParentes(array $post): array
     return [$lista, null];
 }
 
+/** Nenhum parente com telefone = sem contato de referência para quando o cliente some. */
+function parentes_falta_referencia(array $parentes): bool
+{
+    return !array_filter($parentes, static fn($p) => !empty($p['telefone']));
+}
+
+/**
+ * Cadastro novo de pessoa física exige 1 contato de referência com telefone.
+ * Cliente antigo sem referência salva (só aviso): quase ninguém migrado tem, e travar a edição atrapalharia a cobrança.
+ */
+function parentes_erro_referencia(array $parentes, bool $isPF, bool $novo): ?string
+{
+    if (!$isPF || !$novo || !parentes_falta_referencia($parentes)) {
+        return null;
+    }
+    return 'Informe pelo menos um contato de referência (parente ou conhecido) com telefone. É quem ajuda a achar o cliente se ele sumir.';
+}
+
 /** Sincroniza clientes_parentes com a lista (apaga os removidos). Rodar dentro da transação do cliente. */
 function salvarParentes(PDO $pdo, int $clienteId, array $parentes): void
 {

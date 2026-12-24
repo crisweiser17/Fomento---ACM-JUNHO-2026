@@ -125,6 +125,7 @@ if (empty($empresa)) {
     redirectClienteFormComFlash($clienteId, 'error', $message, $_POST);
 }
 
+$erroParentes ??= parentes_erro_referencia($parentes, $isPF, empty($clienteId));
 if ($erroParentes !== null) {
     redirectClienteFormComFlash($clienteId, 'error', $erroParentes, $_POST);
 }
@@ -367,6 +368,10 @@ try {
     if ($temAvisoDocumento) {
         $message = "Cliente " . ($isEditMode ? "atualizado" : "adicionado")
             . ", mas com documento(s) em branco ou zerado(s) — o valor jurídico do contrato pode ser afetado.";
+        $messageType = "warning";
+    } elseif ($isPF && parentes_falta_referencia($parentes)) {
+        // cliente antigo salvo sem referência: avisa em vez de travar (ver parentes_erro_referencia)
+        $message = "Cliente atualizado. Falta um contato de referência (parente ou conhecido) com telefone: ajuda a achar o cliente se ele sumir.";
         $messageType = "warning";
     } else {
         $message = "Cliente " . ($isEditMode ? "atualizado" : "adicionado") . " com sucesso!";

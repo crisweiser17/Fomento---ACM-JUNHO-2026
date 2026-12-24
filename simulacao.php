@@ -1013,6 +1013,15 @@ if ($preselect_cliente_id !== null) {
           return Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
       }
 
+      // Sábado/domingo => segunda seguinte (vencimento sempre em dia útil). shortcut: não conhece feriados.
+      function proximoDiaUtil(date) {
+          const util = new Date(date.getTime());
+          const semana = util.getDay();
+          if (semana === 6) util.setDate(util.getDate() + 2);
+          if (semana === 0) util.setDate(util.getDate() + 1);
+          return util;
+      }
+
       function buildEmprestimoSchedule(dataBaseStr, primeiroVencimentoStr, quantidade, frequencia) {
           const dataBase = parseLocalDate(dataBaseStr);
           const primeiroVencimento = parseLocalDate(primeiroVencimentoStr);
@@ -1027,8 +1036,10 @@ if ($preselect_cliente_id !== null) {
           let dataAtual = new Date(primeiroVencimento.getTime());
 
           for (let step = 0; step < totalParcelas; step++) {
-              dates.push(new Date(dataAtual.getTime()));
-              days.push(diffDays(dataBase, dataAtual));
+              // a próxima parcela conta da data original, não da ajustada (senão o dia vai escorregando)
+              const vencimento = proximoDiaUtil(dataAtual);
+              dates.push(vencimento);
+              days.push(diffDays(dataBase, vencimento));
 
               if (frequencia === 'mensal') {
                   dataAtual.setMonth(dataAtual.getMonth() + 1);

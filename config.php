@@ -2,6 +2,7 @@
 require_once 'auth_check.php'; // Proteção de acesso
 require_once __DIR__ . '/versao.php';
 require_once __DIR__ . '/cobranca_automatica.php';
+require_once __DIR__ . '/resumo_diario.php'; // resumo_telefone_config, RESUMO_HORA
 
 $configFilePath = __DIR__ . '/config.json';
 $message = '';
@@ -104,6 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $newEmpresaEndereco = $_POST['empresa_endereco'] ?? '';
     $newEmpresaEmail = $_POST['empresa_email'] ?? '';
     $newEmpresaWhatsapp = $_POST['empresa_whatsapp'] ?? '';
+    $newResumoWhatsapp = resumo_telefone_config((string) ($_POST['resumo_whatsapp'] ?? ''));
 
     // Avisos de cobrança: horário de início e dias de atraso
     $newHoraInicio = cobranca_hora_valida((string) ($_POST['cobranca_hora_inicio'] ?? ''));
@@ -111,7 +113,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $newDiasAtraso = implode(', ', cobranca_dias_lista((string) ($_POST['cobranca_dias_atraso'] ?? '')));
     $erroCobranca = $newHoraInicio === null
         ? 'Horário de início dos avisos inválido: use um horário antes das ' . COBRANCA_HORA_FIM . '.'
-        : ($newFrequencia === 'escalonada' && $newDiasAtraso === '' ? 'Informe pelo menos um dia de atraso para cobrar (ex.: 1, 3, 5).' : '');
+        : ($newFrequencia === 'escalonada' && $newDiasAtraso === '' ? 'Informe pelo menos um dia de atraso para cobrar (ex.: 1, 3, 5).'
+        : ($newResumoWhatsapp !== '' && !in_array(strlen($newResumoWhatsapp), [10, 11], true) ? 'WhatsApp do resumo diário incompleto: use DDD + número.' : ''));
 
     if ($erroCobranca !== '') {
         $message = $erroCobranca;
@@ -158,7 +161,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             "portal_cliente" => isset($_POST['portal_cliente']),
             "cobranca_hora_inicio" => $newHoraInicio,
             "cobranca_frequencia" => $newFrequencia,
-            "cobranca_dias_atraso" => $newDiasAtraso === '' ? COBRANCA_DIAS_PADRAO : $newDiasAtraso
+            "cobranca_dias_atraso" => $newDiasAtraso === '' ? COBRANCA_DIAS_PADRAO : $newDiasAtraso,
+            "resumo_whatsapp" => $newResumoWhatsapp
         ];
 
         if (file_put_contents($configFilePath, json_encode($config, JSON_PRETTY_PRINT))) {
@@ -433,7 +437,8 @@ require_once 'head.php';
                                 <input class="form-check-input" type="checkbox" role="switch" id="avisos_whatsapp" name="avisos_whatsapp" value="1" <?php echo $avisosLigados ? 'checked' : ''; ?>>
                                 <label class="form-check-label fw-semibold" for="avisos_whatsapp">Enviar avisos automáticos pelo WhatsApp</label>
                             </div>
-                            <div class="help-line">Chave geral. Ligada, o sistema avisa no dia do vencimento com o link Pix da parcela.
+                            <div class="help-line">Chave geral. Ligada, o sistema lembra o cliente na véspera e avisa no dia do vencimento, com o link Pix da parcela.
+                                Vencimento no sábado ou domingo só é cobrado como atraso depois da segunda.
                                 <strong>Só ligue depois de desligar o sistema antigo</strong>, senão o cliente recebe a mensagem duas vezes.
                                 A baixa automática dos Pix pagos funciona sempre, com esta chave ligada ou não. Número usado: <a href="config_whatsapp.php">Linha do WhatsApp</a>.</div>
                             <div class="mt-2 small <?php echo $avisosLigados ? 'text-success' : 'text-muted'; ?>">
@@ -448,7 +453,7 @@ require_once 'head.php';
                                        value="<?php echo htmlspecialchars(cobranca_hora_valida((string) ($currentConfig['cobranca_hora_inicio'] ?? '')) ?? COBRANCA_HORA_INICIO); ?>">
                                 <span class="input-group-text">até <?php echo COBRANCA_HORA_FIM; ?></span>
                             </div>
-                            <div class="help-line">Vale para o aviso do dia do vencimento e para a cobrança das vencidas. Nenhuma mensagem sai antes desse horário nem depois das <?php echo COBRANCA_HORA_FIM; ?>.</div>
+                            <div class="help-line">Vale para o lembrete da véspera, o aviso do dia do vencimento e a cobrança das vencidas. Nenhuma mensagem sai antes desse horário nem depois das <?php echo COBRANCA_HORA_FIM; ?>.</div>
                         </div>
                         <div class="col-12 ps-md-5" id="linhaCobrarVencidas" <?php echo $avisosLigados ? '' : 'hidden'; ?>>
                             <div class="form-check form-switch">
@@ -491,6 +496,29 @@ require_once 'head.php';
                                 document.getElementById('linhaDiasAtraso').hidden = !document.getElementById('freq_escalonada').checked;
                             });
                         });
+                    </script>
+
+                    <?php $resumoTel = resumo_telefone_config((string) ($currentConfig['resumo_whatsapp'] ?? '')); ?>
+                    <div class="pb-3 mb-3 border-bottom">
+                        <label for="resumo_whatsapp" class="form-label fw-semibold">WhatsApp que recebe o resumo diário</label>
+                        <input type="tel" class="form-control" id="resumo_whatsapp" name="resumo_whatsapp" inputmode="numeric" style="max-width: 16rem"
+                               placeholder="(19) 99999-9999" value="<?php echo htmlspecialchars($resumoTel); ?>">
+                        <div class="help-line">Todo dia a partir das <?php echo RESUMO_HORA; ?>: o que entrou ontem, o que vence hoje e quem está em atraso.
+                            É mensagem só para você, não depende da chave dos avisos aos clientes. Em branco, não envia.</div>
+                    </div>
+                    <script>
+                        // Máscara do telefone: (99) 99999-9999 ou (99) 9999-9999; o servidor guarda só os dígitos.
+                        (function () {
+                            const campo = document.getElementById('resumo_whatsapp');
+                            const mascarar = function () {
+                                const d = campo.value.replace(/\D/g, '').slice(0, 11);
+                                const meio = d.length > 10 ? 7 : 6;
+                                campo.value = d.length <= 2 ? (d ? '(' + d : '')
+                                    : '(' + d.slice(0, 2) + ') ' + d.slice(2, meio) + (d.length > meio ? '-' + d.slice(meio) : '');
+                            };
+                            campo.addEventListener('input', mascarar);
+                            mascarar();
+                        })();
                     </script>
 
                     <?php $portalLigado = !empty($currentConfig['portal_cliente']); ?>

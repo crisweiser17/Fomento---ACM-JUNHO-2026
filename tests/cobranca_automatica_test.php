@@ -56,3 +56,21 @@ confere('escalonado: nenhum passo vencido, nada sai', 0, count($planoEsc));
 $esc[1]['data_alerta'] = '2026-12-14'; // parcela 3 no dia 12 de atraso, passo 10 nao avisado
 $planoEsc = cobranca_planejar_avisos([], $esc, true, 'LCMX', $linkFake, '2026-12-22', [1, 3, 5, 10, 15]);
 confere('escalonado: uma parcela no passo leva todas do cliente na mesma mensagem', [2, 3], $planoEsc[0]['ids'] ?? null);
+
+// Dia útil: vencimento no fim de semana só conta atraso a partir da segunda
+confere('dia util: sabado vira segunda', '2026-12-28', cobranca_dia_util('2026-12-26'));
+confere('dia util: domingo vira segunda', '2026-12-28', cobranca_dia_util('2026-12-27'));
+confere('dia util: dia de semana fica igual', '2026-12-24', cobranca_dia_util('2026-12-24'));
+$sabado = [array_merge($base, ['id' => 7, 'data_vencimento' => '2026-12-26'])];
+confere('vencida no sabado: domingo ainda nao cobra', 0, count(cobranca_planejar_avisos([], $sabado, true, 'LCMX', $linkFake, '2026-12-27')));
+confere('vencida no sabado: segunda ainda nao cobra (vence de fato na segunda)', 0, count(cobranca_planejar_avisos([], $sabado, true, 'LCMX', $linkFake, '2026-12-28')));
+confere('vencida no sabado: terca cobra', [7], cobranca_planejar_avisos([], $sabado, true, 'LCMX', $linkFake, '2026-12-29')[0]['ids'] ?? null);
+confere('escalonado conta o dia 1 a partir da segunda', false, cobranca_passo_pendente(cobranca_dia_util('2026-12-26'), null, '2026-12-28', [1, 3]));
+confere('escalonado: terca e o dia 1', [7], cobranca_planejar_avisos([], $sabado, true, 'LCMX', $linkFake, '2026-12-29', [1, 3])[0]['ids'] ?? null);
+
+// Lembrete na véspera: 1 por parcela, texto de lembrete com a data, sai mesmo com a cobrança automática desligada
+$amanha = [array_merge($base, ['id' => 8, 'data_vencimento' => '2026-12-23'])];
+$planoVespera = cobranca_planejar_avisos([], [], false, 'LCMX', $linkFake, '2026-12-22', [], $amanha);
+confere('vespera: gera aviso', 'vespera', $planoVespera[0]['tipo'] ?? null);
+confere('vespera: texto de lembrete com a data', true, str_contains($planoVespera[0]['mensagem'] ?? '', 'Lembrete da LCMX: a parcela 1/3 vence dia 23/12.'));
+confere('vespera: leva o link', true, str_contains($planoVespera[0]['mensagem'] ?? '', 'id=8'));

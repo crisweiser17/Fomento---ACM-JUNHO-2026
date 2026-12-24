@@ -68,7 +68,7 @@ function cobranca_buscar_vencidos(PDO $pdo, array $f = []): array
                    " . SQL_CAPITAL_RECEBIVEL . " AS capital,
                    " . SQL_NUMERO_PARCELA . " AS numero_parcela,
                    " . SQL_TOTAL_PARCELAS . " AS total_parcelas,
-                   (SELECT MAX(w.criado_em) FROM whatsapp_envios w WHERE w.recebivel_id = r.id AND w.tipo <> 'auto_recibo' AND (w.http_code IS NULL OR w.http_code = 200)) AS ultima_cobranca
+                   (SELECT MAX(w.criado_em) FROM whatsapp_envios w WHERE w.recebivel_id = r.id AND w.tipo NOT IN ('auto_recibo', 'auto_vespera') AND (w.http_code IS NULL OR w.http_code = 200)) AS ultima_cobranca
               FROM recebiveis r
               JOIN operacoes o ON o.id = r.operacao_id
               LEFT JOIN clientes s ON s.id = r.sacado_id

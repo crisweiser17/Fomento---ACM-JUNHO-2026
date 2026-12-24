@@ -502,14 +502,14 @@ require_once 'head.php';
                     <div class="section-card s-people" id="parentes_card" data-section="parentes">
                         <div class="section-head">
                             <span class="step-num">2</span>
-                            <h2>Parentes corresponsáveis</h2>
+                            <h2>Parentes e contatos de referência</h2>
                             <span class="section-status empty" data-status-for="parentes">—</span>
                             <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-adicionar-parente">
                                 <i class="bi bi-plus-circle"></i> Adicionar parente
                             </button>
                         </div>
                         <div class="section-body">
-                            <p class="field-hint mt-0 mb-3">Até <?php echo PARENTES_MAX; ?> parentes que respondem junto com o cliente. Ajudam na cobrança quando o cliente some.</p>
+                            <p class="field-hint mt-0 mb-3"><strong>Pessoa física: pelo menos 1 com telefone é obrigatório.</strong> Até <?php echo PARENTES_MAX; ?> pessoas que conhecem o cliente e ajudam a achá-lo se ele sumir.</p>
                             <div id="parentes-container" class="row g-2">
                                 <?php foreach (array_values($parentes) as $i => $parente): ?>
                                     <?php echo renderParenteCard($i, $parente); ?>
@@ -742,7 +742,7 @@ require_once 'head.php';
                             <li data-jump="parentes">
                                 <span class="ico empty" data-ico-for="parentes"><i class="bi bi-circle"></i></span>
                                 <span class="label">Parentes</span>
-                                <span class="meta" data-meta-for="parentes">recomendado</span>
+                                <span class="meta" data-meta-for="parentes">obrigatório (PF)</span>
                             </li>
                             <li data-jump="representante">
                                 <span class="ico empty" data-ico-for="representante"><i class="bi bi-circle"></i></span>
@@ -1268,7 +1268,7 @@ require_once 'head.php';
                     setStatus('parentes', 'ok', numParentes + (numParentes === 1 ? ' parente' : ' parentes'));
                     okSec++;
                 } else {
-                    setStatus('parentes', 'empty', 'recomendado');
+                    setStatus('parentes', 'empty', 'obrigatório (PF)');
                 }
 
                 // Representante (na PF: dados pessoais da própria pessoa)
