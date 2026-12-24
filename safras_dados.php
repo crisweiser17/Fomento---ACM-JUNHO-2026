@@ -50,7 +50,8 @@ function safras_buscar(PDO $pdo): array
     $desde = date('Y-m-01', strtotime('-' . (SAFRAS_MESES - 1) . ' months'));
     $venc = 'r.data_vencimento < CURDATE()';
     // renovação: Compensado (sistema novo) ou baixa por abatimento de renovação (vindas da migração como Recebido)
-    $renov = "(r.status IN ('Compensado', 'Totalmente Compensado') OR (r.status = 'Recebido' AND (r.baixa_por = 'renovacao' OR r.forma_recebimento LIKE '%Renova%')))";
+    // COALESCE: com baixa_por/forma NULL a condição vira NULL e a parcela paga sumia de "em dia" e de "com atraso"
+    $renov = "(r.status IN ('Compensado', 'Totalmente Compensado') OR (r.status = 'Recebido' AND (COALESCE(r.baixa_por, '') = 'renovacao' OR COALESCE(r.forma_recebimento, '') LIKE '%Renova%')))";
     $pago = "r.status = 'Recebido' AND NOT $renov";
     $stmt = $pdo->prepare("SELECT DATE_FORMAT(o.data_operacao, '%Y-%m') AS mes, COUNT(DISTINCT o.id) AS ops, COUNT(*) AS parcelas,
             SUM($venc) AS vencidas,

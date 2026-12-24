@@ -20,9 +20,18 @@ try {
 
 $brl = static fn($v) => 'R$ ' . number_format((float) $v, 0, ',', '.');
 $pct = static fn($v) => number_format((float) $v, 0, ',', '.') . '%';
+$pctBarra = static fn($v) => $v > 0 && $v < 0.5 ? '<1%' : $pct($v); // "0% devendo" com parcela devendo confunde
 $meses = [1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 $mesTxt = static fn(string $ym) => $meses[(int) substr($ym, 5, 2)] . '/' . substr($ym, 2, 2);
 $NIVEL = ['baixa' => 'sf-ok', 'atencao' => 'sf-warn', 'alta' => 'sf-bad'];
+// Pedaços da barra de cada mês, na ordem do melhor para o pior desfecho: [campo do %, legenda, texto curto, classe]
+$FAIXAS = [
+    ['pct_em_dia', 'Pagas em dia', 'em dia', 'f-dia'],
+    ['pct_atrasadas', 'Pagas com atraso', 'com atraso', 'f-atraso'],
+    ['pct_renovadas', 'Renovadas', 'renovadas', 'f-renov'],
+    ['pct_abertas', 'Ainda devendo', 'devendo', 'f-aberto'],
+    ['pct_perdidas', 'Viraram perda', 'perda', 'f-perda'],
+];
 
 $pageTitle = 'Safras e cobrança';
 require_once 'head.php';
@@ -30,7 +39,22 @@ require_once 'head.php';
     <style>
         .sf-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
         .sf-table th { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--neutral); font-weight: 600; padding: 8px 6px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
-        .sf-table th:first-child, .sf-table td:first-child { text-align: left; }
+        .sf-table th small { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: .72rem; }
+        .sf-table th:first-child, .sf-table td:first-child, .sf-table .sf-barcell { text-align: left; }
+        .sf-barcell { width: 42%; }
+        .sf-bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; background: var(--app-border); }
+        .sf-bar i { display: block; height: 100%; }
+        .sf-bartxt { font-size: .74rem; color: var(--neutral); margin-top: 3px; white-space: normal; }
+        .sf-table tr.comecando .sf-bar { opacity: .5; }
+        .f-dia { background: var(--app-profit); }
+        .f-atraso { background: var(--app-warn); }
+        .f-renov { background: var(--app-info); }
+        .f-aberto { background: var(--neutral); }
+        .f-perda { background: var(--app-danger); }
+        .sf-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .8rem; margin-bottom: 8px; }
+        .sf-leg span { display: inline-flex; align-items: center; gap: 5px; }
+        .sf-leg i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+        .sf-ler { font-size: .84rem; color: var(--neutral); margin-bottom: 10px; }
         .sf-table td { padding: 9px 6px; border-bottom: 1px solid var(--border); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
         .sf-table tr:last-child td { border-bottom: 0; }
         .sf-table .mes { font-weight: 700; }
@@ -51,7 +75,7 @@ require_once 'head.php';
             .sf-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 12px 4px; border-bottom: 1px solid var(--border); }
             .sf-table td { border: 0; padding: 0; text-align: left; white-space: normal; }
             .sf-table td::before { content: attr(data-label); display: block; font-size: .7rem; text-transform: uppercase; letter-spacing: .03em; color: var(--neutral); }
-            .sf-table td.mes { grid-column: 1 / -1; }
+            .sf-table td.mes, .sf-table td.sf-barcell { grid-column: 1 / -1; width: auto; }
             .sf-table td.mes::before { content: none; }
         }
     </style>
@@ -71,38 +95,49 @@ require_once 'head.php';
         <section class="section-card mb-4">
             <div class="section-head">
                 <h2>Como cada mês de empréstimos está pagando</h2>
-                <span class="head-meta">parcelas já vencidas de cada safra</span>
             </div>
             <div class="section-body">
                 <?php if (!$safras): ?>
                     <div class="text-muted small py-2">Nenhuma operação nos últimos <?php echo SAFRAS_MESES; ?> meses.</div>
                 <?php else: ?>
+                <p class="sf-ler">Cada barra são as parcelas daquele mês que já chegaram no dia de pagar (100%), separadas pelo que aconteceu com elas.
+                    Prejuízo é o que virou perda, em % do valor emprestado no mês: até <?php echo number_format(SAFRAS_PERDA_ATENCAO, 0); ?>% verde,
+                    até <?php echo number_format(SAFRAS_PERDA_ALTA, 0); ?>% amarelo, acima disso vermelho.</p>
+                <div class="sf-leg" aria-hidden="true">
+                    <?php foreach ($FAIXAS as [, $legenda, , $classe]): ?><span><i class="<?php echo $classe; ?>"></i><?php echo $legenda; ?></span><?php endforeach; ?>
+                </div>
                 <table class="sf-table">
                     <thead>
                         <tr>
-                            <th>Mês da operação</th>
-                            <th>Liberado</th>
-                            <th>Parcelas vencidas</th>
-                            <th>Em dia</th>
-                            <th>Com atraso</th>
-                            <th>Renovadas</th>
-                            <th>Em aberto</th>
-                            <th>Perdidas</th>
-                            <th>Perdido</th>
+                            <th>Mês do empréstimo</th>
+                            <th>Emprestado</th>
+                            <th>Parcelas<small>que já venceram</small></th>
+                            <th class="sf-barcell">Como essas parcelas terminaram</th>
+                            <th>Prejuízo<small>R$ e % do emprestado</small></th>
                         </tr>
                     </thead>
                     <tbody>
                     <?php foreach ($safras as $s): ?>
                         <tr class="<?php echo $s['comecando'] ? 'comecando' : ''; ?>">
                             <td class="mes"><?php echo $mesTxt($s['mes']); ?><small><?php echo (int) $s['ops']; ?> operaç<?php echo (int) $s['ops'] === 1 ? 'ão' : 'ões'; ?><?php echo $s['comecando'] ? ' · ainda no começo' : ''; ?></small></td>
-                            <td data-label="Liberado"><?php echo $brl($s['liberado']); ?></td>
-                            <td data-label="Parcelas vencidas"><?php echo (int) $s['vencidas']; ?> de <?php echo (int) $s['parcelas']; ?></td>
-                            <td data-label="Em dia"><?php echo $pct($s['pct_em_dia']); ?></td>
-                            <td data-label="Com atraso"><?php echo $pct($s['pct_atrasadas']); ?></td>
-                            <td data-label="Renovadas"><?php echo $pct($s['pct_renovadas']); ?></td>
-                            <td data-label="Em aberto"><?php echo $pct($s['pct_abertas']); ?></td>
-                            <td data-label="Perdidas"><?php echo $pct($s['pct_perdidas']); ?></td>
-                            <td data-label="Perdido (do liberado)">
+                            <td data-label="Emprestado"><?php echo $brl($s['liberado']); ?></td>
+                            <td data-label="Parcelas que já venceram"><?php echo (int) $s['vencidas']; ?> de <?php echo (int) $s['parcelas']; ?></td>
+                            <td class="sf-barcell" data-label="Como essas parcelas terminaram">
+                                <?php
+                                // texto embaixo da barra: só os pedaços que existem, sempre com "em dia" para dar a referência
+                                $partes = array_filter($FAIXAS, static fn($f) => $f[0] === 'pct_em_dia' || $s[$f[0]] > 0);
+                                $texto = implode(' · ', array_map(static fn($f) => $pctBarra($s[$f[0]]) . ' ' . $f[2], $partes));
+                                ?>
+                                <?php if ((int) $s['vencidas'] > 0): ?>
+                                    <div class="sf-bar" role="img" aria-label="<?php echo htmlspecialchars($texto); ?>">
+                                        <?php foreach ($partes as [$campo, , , $classe]): ?><i class="<?php echo $classe; ?>" style="width: <?php echo (float) $s[$campo]; ?>%"></i><?php endforeach; ?>
+                                    </div>
+                                    <div class="sf-bartxt"><?php echo htmlspecialchars($texto); ?></div>
+                                <?php else: ?>
+                                    <span class="sf-bartxt">nenhuma parcela venceu ainda</span>
+                                <?php endif; ?>
+                            </td>
+                            <td data-label="Prejuízo (% do emprestado)">
                                 <?php if ((float) $s['perdido'] > 0): ?>
                                     <?php echo $brl($s['perdido']); ?> <span class="sf-pill <?php echo $NIVEL[$s['nivel_perda']]; ?>"><?php echo number_format($s['pct_perdido'], 1, ',', '.'); ?>%</span>
                                 <?php else: ?>—<?php endif; ?>
@@ -115,10 +150,7 @@ require_once 'head.php';
             </div>
         </section>
         <p class="small text-muted px-1 mb-4">
-            Em dia, com atraso, renovadas, em aberto e perdidas somam as parcelas que já venceram. "Perdido" é o saldo marcado como perda
-            dividido pelo valor liberado naquele mês: até <?php echo number_format(SAFRAS_PERDA_ATENCAO, 0); ?>% verde,
-            até <?php echo number_format(SAFRAS_PERDA_ALTA, 0); ?>% amarelo, acima vermelho. Safra "ainda no começo" tem menos de
-            <?php echo (int) (SAFRAS_COMECANDO * 100); ?>% das parcelas vencidas e os números ainda mudam.
+            Mês "ainda no começo": menos de <?php echo (int) (SAFRAS_COMECANDO * 100); ?>% das parcelas venceram, então os números ainda vão mudar.
         </p>
 
         <section class="section-card mb-4">
