@@ -236,15 +236,18 @@
             const btn = form.querySelector('[type="submit"]');
             if (btn.disabled) return; // já enviando: não manda duas vezes
             const original = btn.innerHTML;
+            const soIcone = btn.textContent.trim() === ''; // tabela da operação: botão só com ícone, sem texto
+            let enviado = false;
             btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Enviando…';
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm' + (soIcone ? '' : ' me-1') + '" aria-hidden="true"></span>' + (soIcone ? '' : 'Enviando…');
 
             fetch(form.action, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } })
                 .then(function (r) { return r.json(); })
                 .then(function (res) {
                     makeToast(res.msg, res.ok ? 'success' : 'error');
                     if (!res.ok) return;
-                    btn.innerHTML = '<i class="bi bi-check2"></i> Enviado';
+                    enviado = true;
+                    btn.innerHTML = '<i class="bi bi-check2"></i>' + (soIcone ? '' : ' Enviado');
                     const celula = form.closest('tr') && form.closest('tr').querySelector('.ultima-cobranca');
                     if (celula) celula.textContent = 'hoje';
                     setTimeout(function () { btn.innerHTML = original; btn.disabled = false; }, 4000);
@@ -253,7 +256,7 @@
                     makeToast('Não foi possível enviar agora. Recarregue a página e tente de novo.', 'error');
                 })
                 .finally(function () {
-                    if (btn.innerHTML.indexOf('Enviado') === -1) { btn.innerHTML = original; btn.disabled = false; }
+                    if (!enviado) { btn.innerHTML = original; btn.disabled = false; }
                 });
         });
     }

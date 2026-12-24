@@ -1,20 +1,28 @@
 <?php
-// Botões da cobrança usados na tela de Cobrança e na home.
+// Botões da cobrança usados na tela de Cobrança, na home e nas parcelas da operação.
 require_once __DIR__ . '/csrf.php';
 require_once __DIR__ . '/whatsapp_helpers.php';
 require_once __DIR__ . '/portal_cliente.php';
 
-/** Botão que envia a cobrança pela linha do WhatsApp (Z-API). Envio por fetch no app.js. */
-function botao_whatsapp(string $campo, int $id, ?string $telefone, string $rotulo, int $clienteId): string
+/**
+ * Botão que envia a cobrança pela linha do WhatsApp (Z-API). Envio por fetch no app.js.
+ * Rótulo vazio = só o ícone (tabela de parcelas da operação), com o que faz no title.
+ */
+function botao_whatsapp(string $campo, int $id, ?string $telefone, string $rotulo, int $clienteId, string $classe = 'btn btn-sm btn-success'): string
 {
+    $soIcone = $rotulo === '';
     if (whatsapp_telefone_envio($telefone) === '') {
-        return '<a href="form_cliente.php?id=' . $clienteId . '" class="btn btn-sm btn-outline-secondary" title="Cadastre o WhatsApp do cliente">'
-            . '<i class="bi bi-telephone-x"></i> Sem WhatsApp</a>';
+        return '<a href="form_cliente.php?id=' . $clienteId . '" class="' . ($soIcone ? str_replace('btn-success', 'btn-outline-secondary', $classe) : 'btn btn-sm btn-outline-secondary') . '"'
+            . ' title="Cadastre o WhatsApp do cliente" aria-label="Cliente sem WhatsApp: cadastrar">'
+            . '<i class="bi bi-telephone-x"></i>' . ($soIcone ? '' : ' Sem WhatsApp') . '</a>';
     }
+    $acao = $campo === 'recebivel_id' ? 'Enviar cobrança com Pix pelo WhatsApp' : 'Enviar cobrança pelo WhatsApp';
     return '<form method="post" action="cobranca_whatsapp.php" class="d-inline form-cobrar">'
         . csrf_field()
         . '<input type="hidden" name="' . $campo . '" value="' . $id . '">'
-        . '<button type="submit" class="btn btn-sm btn-success" data-no-loading><i class="bi bi-whatsapp"></i> ' . htmlspecialchars($rotulo) . '</button>'
+        . '<button type="submit" class="' . $classe . '" data-no-loading'
+        . ($soIcone ? ' title="' . $acao . '" aria-label="' . $acao . '"' : '') . '>'
+        . '<i class="bi bi-whatsapp"></i>' . ($soIcone ? '' : ' ' . htmlspecialchars($rotulo)) . '</button>'
         . '</form>';
 }
 

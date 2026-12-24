@@ -21,3 +21,16 @@ confere('portal: opção copia a mensagem completa', true,
 confere('portal: opção copia só o link', true, str_contains($portal, 'data-copiar-link="https://app.test/portal.php?c=7&amp;t=abc"'));
 confere('portal: menu não fica cortado dentro da tabela', true, str_contains($portal, 'data-bs-popper-config'));
 confere('portal: sem link não mostra nada', '', botao_portal_html('', 'x', 'Portal'));
+
+// WhatsApp (Z-API): com rótulo na Cobrança/Início; só ícone na tabela de parcelas da operação
+$zap = botao_whatsapp('recebivel_id', 5827, '(19) 99657-2765', 'Cobrar com Pix', 131);
+confere('whatsapp: envia a parcela pelo form-cobrar', true, str_contains($zap, 'class="d-inline form-cobrar"') && str_contains($zap, 'name="recebivel_id" value="5827"'));
+confere('whatsapp: rotulo aparece', true, str_contains($zap, 'Cobrar com Pix</button>'));
+$zapIcone = botao_whatsapp('recebivel_id', 5827, '(19) 99657-2765', '', 131, 'btn btn-success action-btn');
+confere('whatsapp so icone: classe da tabela', true, str_contains($zapIcone, 'class="btn btn-success action-btn"'));
+confere('whatsapp so icone: sem texto no botao', true, str_contains($zapIcone, '<i class="bi bi-whatsapp"></i></button>'));
+confere('whatsapp so icone: diz o que faz no title e para leitor de tela', true,
+    str_contains($zapIcone, 'title="Enviar cobrança com Pix pelo WhatsApp"') && str_contains($zapIcone, 'aria-label="Enviar cobrança com Pix pelo WhatsApp"'));
+$semZap = botao_whatsapp('recebivel_id', 5827, '', '', 131, 'btn btn-success action-btn');
+confere('sem whatsapp so icone: leva ao cadastro sem texto', true,
+    str_contains($semZap, 'href="form_cliente.php?id=131"') && str_contains($semZap, 'class="btn btn-outline-secondary action-btn"') && !str_contains($semZap, 'Sem WhatsApp</a>'));
