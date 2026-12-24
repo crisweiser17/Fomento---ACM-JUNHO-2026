@@ -149,7 +149,30 @@ function recebiveis_where(array $f, bool $comAba = true): array
 function recebiveis_ordem_sql(array $f): string
 {
     $dir = strtoupper($f['dir']);
+    // por devedor = agrupado: o cliente inteiro junto (mesmo com nome repetido), dentro dele pelo vencimento
+    if ($f['sort'] === 'sacado_nome') {
+        return "sacado_nome $dir, r.sacado_id, r.data_vencimento, r.id";
+    }
     return RECEBIVEIS_ORDENS[$f['sort']] . " $dir, r.id $dir";
+}
+
+/** Subtotal por devedor (sacado_id => qtd, total) para o agrupado por cliente; valor igual ao de recebiveis_resumo. */
+function recebiveis_por_devedor(array $linhas): array
+{
+    $out = [];
+    foreach ($linhas as $l) {
+        $face = (float) $l['valor_original'];
+        $valor = match (true) {
+            in_array($l['status'], RECEBIVEIS_STATUS_RECEBIDOS, true) => (float) ($l['valor_recebido'] ?? 0) ?: $face,
+            $l['status'] === 'Perdido' => $face,
+            default => (float) $l['valor_atual'],
+        };
+        $id = (int) ($l['sacado_id'] ?? 0);
+        $out[$id] ??= ['qtd' => 0, 'total' => 0.0];
+        $out[$id]['qtd']++;
+        $out[$id]['total'] += $valor;
+    }
+    return $out;
 }
 
 function recebiveis_dias(string $vencimento, string $hoje): int

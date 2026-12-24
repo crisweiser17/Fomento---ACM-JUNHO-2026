@@ -38,7 +38,7 @@ try {
     $abas = array_map('intval', $stmt->fetch(PDO::FETCH_ASSOC) ?: []) + $abas;
 
     // Totais da aba inteira (não só da página), com juros de hoje nas atrasadas
-    $stmt = $pdo->prepare("SELECT r.status, r.data_vencimento, r.valor_original, r.valor_pago_parcial, r.valor_recebido $fromSql $whereSql");
+    $stmt = $pdo->prepare("SELECT r.status, r.data_vencimento, r.valor_original, r.valor_pago_parcial, r.valor_recebido, r.sacado_id $fromSql $whereSql");
     $stmt->execute($params);
     $linhasAba = $stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($linhasAba as &$l) {
@@ -49,6 +49,7 @@ try {
     }
     unset($l);
     $resumo = recebiveis_resumo($linhasAba, $hoje);
+    $porDevedor = recebiveis_por_devedor($linhasAba);
     $total_results = count($linhasAba);
 
     $total_pages = max(1, (int) ceil($total_results / $f['per_page']));
@@ -231,6 +232,8 @@ $FAIXAS = ['atrasadas' => ['Atrasadas', 'bad'], 'hoje' => ['Vence hoje', 'warn']
 $PRAZOS = ['foco' => 'Atrasadas e próximos 7 dias', 'atrasadas' => 'Atrasadas', 'hoje' => 'Vence hoje', 'semana' => 'Próximos 7 dias', 'a_vencer' => 'Todas a vencer', 'todos' => 'Todas'];
 // Faixas só fazem sentido na ordem de vencimento crescente
 $comFaixas = $f['aba'] === 'receber' && $f['sort'] === 'data_vencimento' && $f['dir'] === 'asc';
+// Ordem por devedor = agrupado por cliente, com subtotal da lista inteira
+$comClientes = $f['sort'] === 'sacado_nome';
 $exportQuery = http_build_query(array_diff_key($f, ['page' => 1, 'per_page' => 1, 'sort' => 1, 'dir' => 1]));
 // Campo "Cliente" dos filtros: só quem tem parcela (como devedor ou cedente).
 $clientesFiltro = [];
@@ -308,6 +311,9 @@ require_once 'head.php';
         .faixa .ft { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--app-ink); }
         .faixa .ft.bad { color: var(--app-danger); }
         .faixa .ft.warn { color: var(--app-warn); }
+        .faixa a.ft { text-decoration: none; }
+        .faixa a.ft:hover { text-decoration: underline; }
+        .faixa .fq { white-space: nowrap; }
         .faixa .fq { font-size: .76rem; color: var(--app-neutral); margin-left: 8px; }
         .faixa .c-valor { font-size: .82rem; font-weight: 700; color: var(--app-neutral); font-variant-numeric: tabular-nums; }
 
@@ -419,6 +425,13 @@ require_once 'head.php';
                         <?php endforeach; ?>
                     </div>
                 </div>
+                <div class="filtro-linha">
+                    <span class="rot">Agrupar</span>
+                    <div class="opcoes">
+                        <a class="filter-chip <?php echo $comClientes ? '' : 'is-active'; ?>" href="<?php echo htmlspecialchars(urlRec($f, ['sort' => '', 'dir' => ''])); ?>">Não agrupar</a>
+                        <a class="filter-chip <?php echo $comClientes ? 'is-active' : ''; ?>" href="<?php echo htmlspecialchars(urlRec($f, ['sort' => 'sacado_nome', 'dir' => 'asc'])); ?>"><i class="bi bi-people"></i> Por cliente</a>
+                    </div>
+                </div>
                 <form class="filtro-linha" method="GET" action="listar_recebiveis.php">
                     <label class="rot" for="busca">Buscar</label>
                     <div class="busca-linha">
@@ -510,7 +523,7 @@ require_once 'head.php';
                         </tr>
                     </thead>
                     <tbody>
-                    <?php $faixaAtual = null; ?>
+                    <?php $faixaAtual = null; $clienteAtual = null; ?>
                     <?php foreach ($recebiveis as $r):
                         [$valorCel, $valorReceber] = valorHtml($r, $hoje);
                         $aberto = recebiveis_aberto($r['status_real']);
@@ -529,11 +542,22 @@ require_once 'head.php';
                             <td></td>
                         </tr>
                         <?php endif; ?>
+                        <?php if ($comClientes && (int) $r['sacado_id'] !== $clienteAtual):
+                            $clienteAtual = (int) $r['sacado_id'];
+                            $dv = $porDevedor[$clienteAtual] ?? ['qtd' => 0, 'total' => 0]; ?>
+                        <tr class="faixa">
+                            <td colspan="3"><?php if ($clienteAtual): ?><a class="ft" href="visualizar_cliente.php?id=<?php echo $clienteAtual; ?>" title="Abrir a ficha do cliente"><?php echo htmlspecialchars($r['sacado_nome'] ?? '—'); ?></a><?php else: ?><span class="ft">Sem devedor</span><?php endif; ?><span class="fq"><?php echo parcelasTxt($dv['qtd']); ?></span></td>
+                            <td class="c-valor"><?php echo brl($dv['total']); ?></td>
+                            <td></td>
+                        </tr>
+                        <?php endif; ?>
                         <tr id="recebivel-row-<?php echo (int) $r['id']; ?>">
                             <td class="c-ck"><?php if ($aberto): ?><input class="form-check-input rec-select" type="checkbox" data-id="<?php echo (int) $r['id']; ?>" aria-label="Selecionar parcela <?php echo (int) $r['id']; ?>"><?php endif; ?></td>
                             <td class="c-venc"><?php if ($f['aba'] === 'recebidos'): echo recebidoHtml($r); else: ?><div><?php echo $reprog(dataBr($r['data_vencimento'])); ?></div><?php echo prazoHtml($r, $hoje); endif; ?></td>
                             <td class="c-quem">
+                                <?php if (!$comClientes): // agrupado: o nome já está no título do grupo ?>
                                 <div class="rec-nome"><?php echo htmlspecialchars($r['sacado_nome'] ?? '—'); ?><?php echo etiquetaHtml($r); ?></div>
+                                <?php elseif (etiquetaHtml($r) !== ''): ?><div class="rec-nome"><?php echo etiquetaHtml($r); ?></div><?php endif; ?>
                                 <div class="rec-sub">
                                     <a href="detalhes_operacao.php?id=<?php echo (int) $r['operacao_id']; ?>">Op. <?php echo (int) $r['operacao_id']; ?></a>
                                     <?php if ($r['parcela']): ?> · parcela <?php echo $r['parcela']; ?><?php endif; ?>

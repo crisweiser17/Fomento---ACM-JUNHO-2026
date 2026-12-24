@@ -171,3 +171,15 @@ confere('mes da operacao sem prazo escolhido mostra todas', 'todos', recebiveis_
 [$wMes, $pMes] = recebiveis_where(recebiveis_filtros(['aba' => 'perdas', 'mes_op' => '2026-12']));
 confere('mes da operacao filtra do dia 1 ao dia 1 do mes seguinte', true,
     str_contains($wMes, 'o.data_operacao >= :mes_ini AND o.data_operacao < :mes_fim') && $pMes[':mes_ini'] === '2026-12-01' && $pMes[':mes_fim'] === '2027-01-01');
+
+// Agrupado por cliente: subtotal de cada devedor na lista inteira (mesma regra de valor dos totais)
+$porDevedor = recebiveis_por_devedor([
+    ['sacado_id' => 7, 'status' => 'Perdido', 'valor_original' => 300.0, 'valor_atual' => 300.0, 'valor_recebido' => null],
+    ['sacado_id' => 7, 'status' => 'Perdido', 'valor_original' => 200.0, 'valor_atual' => 200.0, 'valor_recebido' => null],
+    ['sacado_id' => 9, 'status' => 'Recebido', 'valor_original' => 100.0, 'valor_atual' => 100.0, 'valor_recebido' => 110.0],
+    ['sacado_id' => 9, 'status' => 'Em Aberto', 'valor_original' => 100.0, 'valor_atual' => 104.0, 'valor_recebido' => null],
+]);
+confere('por devedor: soma as perdas do cliente', ['qtd' => 2, 'total' => 500.0], $porDevedor[7]);
+confere('por devedor: recebida pelo recebido, aberta com juros de hoje', ['qtd' => 2, 'total' => 214.0], $porDevedor[9]);
+confere('ordem por devedor: dentro do cliente pelo vencimento', true,
+    str_starts_with(recebiveis_ordem_sql(recebiveis_filtros(['sort' => 'sacado_nome', 'dir' => 'asc'])), 'sacado_nome ASC, r.sacado_id, r.data_vencimento'));
