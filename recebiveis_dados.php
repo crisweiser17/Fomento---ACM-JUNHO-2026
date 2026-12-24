@@ -66,9 +66,10 @@ function recebiveis_filtros(array $get): array
     $busca = trim((string) ($get['search'] ?? ''));
     $ini = recebiveis_data_valida((string) ($get['data_inicio'] ?? ''));
     $fim = recebiveis_data_valida((string) ($get['data_fim'] ?? ''));
+    $mesOp = recebiveis_data_valida(((string) ($get['mes_op'] ?? '')) . '-01') !== '' ? (string) $get['mes_op'] : '';
     // sem prazo escolhido: o dia a dia (atrasadas + 7 dias); quem busca algo específico quer achar em todas
     if ($prazo === '') {
-        $prazo = $cliente || $busca !== '' || $ini !== '' || $fim !== '' ? 'todos' : 'foco';
+        $prazo = $cliente || $busca !== '' || $ini !== '' || $fim !== '' || $mesOp !== '' ? 'todos' : 'foco';
     }
 
     return [
@@ -82,6 +83,8 @@ function recebiveis_filtros(array $get): array
         'search'      => $busca,
         'data_inicio' => $ini,
         'data_fim'    => $fim,
+        // mês em que a operação foi feita (YYYY-MM), vindo das Safras
+        'mes_op'      => $mesOp,
         // Recebidos abre pelo que entrou por último; as outras pelo vencimento
         'sort'        => isset(RECEBIVEIS_ORDENS[$sort]) ? $sort : ($aba === 'recebidos' ? 'data_recebimento' : 'data_vencimento'),
         // sem escolha: "A receber" do mais antigo; as outras abas do mais recente
@@ -124,6 +127,11 @@ function recebiveis_where(array $f, bool $comAba = true): array
     if ($f['data_fim'] !== '') {
         $where[] = 'r.data_vencimento <= :data_fim';
         $params[':data_fim'] = $f['data_fim'];
+    }
+    if ($f['mes_op'] !== '') {
+        $where[] = 'o.data_operacao >= :mes_ini AND o.data_operacao < :mes_fim';
+        $params[':mes_ini'] = $f['mes_op'] . '-01';
+        $params[':mes_fim'] = date('Y-m-d', strtotime($f['mes_op'] . '-01 +1 month'));
     }
     if ($f['search'] !== '') {
         $where[] = '(CAST(r.id AS CHAR) LIKE :busca_id OR CAST(r.operacao_id AS CHAR) LIKE :busca_op'

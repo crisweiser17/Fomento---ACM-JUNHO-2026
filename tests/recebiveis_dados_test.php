@@ -162,3 +162,12 @@ confere('sacado único devolve id e nome', ['id' => 9, 'nome' => 'LA SOARES'],
     recebiveis_sacado_unico([['sacado_id' => 9, 'sacado_nome' => 'LA SOARES'], ['sacado_id' => '9', 'sacado_nome' => 'LA SOARES']]));
 confere('sacados diferentes: null', null, recebiveis_sacado_unico([['sacado_id' => 9, 'sacado_nome' => 'A'], ['sacado_id' => 10, 'sacado_nome' => 'B']]));
 confere('sem sacado: null', null, recebiveis_sacado_unico([['sacado_id' => null, 'sacado_nome' => null]]));
+
+// Mês da operação (link das Safras): só YYYY-MM válido; com ele, todas as parcelas do mês
+confere('mes da operacao valido', '2026-09', recebiveis_filtros(['mes_op' => '2026-09'])['mes_op']);
+confere('mes da operacao invalido e ignorado', '', recebiveis_filtros(['mes_op' => '2026-13'])['mes_op']);
+confere('mes da operacao com lixo e ignorado', '', recebiveis_filtros(['mes_op' => "2026-09' OR 1=1"])['mes_op']);
+confere('mes da operacao sem prazo escolhido mostra todas', 'todos', recebiveis_filtros(['mes_op' => '2026-09'])['prazo']);
+[$wMes, $pMes] = recebiveis_where(recebiveis_filtros(['aba' => 'perdas', 'mes_op' => '2026-12']));
+confere('mes da operacao filtra do dia 1 ao dia 1 do mes seguinte', true,
+    str_contains($wMes, 'o.data_operacao >= :mes_ini AND o.data_operacao < :mes_fim') && $pMes[':mes_ini'] === '2026-12-01' && $pMes[':mes_fim'] === '2027-01-01');

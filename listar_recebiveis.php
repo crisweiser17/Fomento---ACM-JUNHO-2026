@@ -93,6 +93,7 @@ try {
 function brl($v) { return 'R$ ' . number_format((float) $v, 2, ',', '.'); }
 function dataBr($v) { return $v ? date('d/m/Y', strtotime($v)) : '—'; }
 function diaMes($v) { return $v ? date('d/m', strtotime($v)) : ''; }
+function mesAno(string $ym): string { return ['', 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][(int) substr($ym, 5, 2)] . '/' . substr($ym, 2, 2); }
 function parcelasTxt($n) { return $n === 1 ? '1 parcela' : $n . ' parcelas'; }
 
 /** URL da tela trocando só o que mudou (zera a página ao trocar filtro). */
@@ -101,7 +102,7 @@ function urlRec(array $f, array $troca = []): string
     $q = array_merge($f, ['page' => 1], $troca);
     $padrao = recebiveis_filtros(['aba' => $q['aba']]);
     // o prazo padrão depende de busca/cliente/período (com eles, "Todas")
-    $padrao['prazo'] = recebiveis_filtros(array_intersect_key($q, array_flip(['aba', 'cliente_id', 'search', 'data_inicio', 'data_fim'])))['prazo'];
+    $padrao['prazo'] = recebiveis_filtros(array_intersect_key($q, array_flip(['aba', 'cliente_id', 'search', 'data_inicio', 'data_fim', 'mes_op'])))['prazo'];
     $q = array_filter($q, static fn($v, $k) => $v !== '' && ($k === 'aba' || ($padrao[$k] ?? null) !== $v), ARRAY_FILTER_USE_BOTH);
     return 'listar_recebiveis.php' . ($q ? '?' . http_build_query($q) : '');
 }
@@ -247,7 +248,7 @@ try {
 $clienteFiltroNome = $f['cliente_id'] > 0
     ? (string) (array_column($clientesFiltro, 'nome', 'id')[$f['cliente_id']] ?? 'Cliente #' . $f['cliente_id'])
     : '';
-$recorta = $f['cliente_id'] > 0 || $f['tipo'] !== '' || $f['search'] !== '' || $f['data_inicio'] !== '' || $f['data_fim'] !== '' || $f['situacao'] !== '';
+$recorta = $f['cliente_id'] > 0 || $f['tipo'] !== '' || $f['search'] !== '' || $f['data_inicio'] !== '' || $f['data_fim'] !== '' || $f['mes_op'] !== '' || $f['situacao'] !== '';
 $temFiltro = $recorta || $f['prazo'] !== recebiveis_filtros(['aba' => $f['aba']])['prazo'];
 // Total é da aba inteira só sem recorte (o padrão de "A receber" já recorta: atrasadas + 7 dias)
 $ondeTotal = $f['aba'] !== 'todos' && $f['prazo'] === 'todos' && !$recorta ? 'nesta aba' : 'nesta lista';
@@ -370,6 +371,17 @@ require_once 'head.php';
 
         <div class="pasta-painel">
             <div class="painel-filtros">
+                <?php if ($f['mes_op'] !== ''): ?>
+                    <div class="filtro-linha">
+                        <span class="rot">Empréstimos</span>
+                        <div class="opcoes">
+                            <a class="filter-chip is-active" href="<?php echo htmlspecialchars(urlRec($f, ['mes_op' => ''])); ?>" title="Tirar o filtro do mês">
+                                feitos em <?php echo mesAno($f['mes_op']); ?> <i class="bi bi-x-lg"></i>
+                            </a>
+                            <a class="btn btn-link btn-sm" href="relatorio_safras.php"><i class="bi bi-calendar3-range"></i> Voltar às safras</a>
+                        </div>
+                    </div>
+                <?php endif; ?>
                 <?php if ($f['aba'] === 'receber'): ?>
                     <div class="filtro-linha">
                         <span class="rot">Prazo</span>
@@ -410,7 +422,7 @@ require_once 'head.php';
                 <form class="filtro-linha" method="GET" action="listar_recebiveis.php">
                     <label class="rot" for="busca">Buscar</label>
                     <div class="busca-linha">
-                        <?php foreach (['aba', 'prazo', 'situacao', 'tipo', 'cliente_id', 'sort', 'dir', 'per_page'] as $k):
+                        <?php foreach (['aba', 'prazo', 'situacao', 'tipo', 'cliente_id', 'mes_op', 'sort', 'dir', 'per_page'] as $k):
                             // prazo que veio do padrão não vai junto: a busca procura em todas
                             if ($k === 'prazo' && !isset($_GET['prazo'])) continue; ?>
                             <input type="hidden" name="<?php echo $k; ?>" value="<?php echo htmlspecialchars((string) $f[$k]); ?>">
