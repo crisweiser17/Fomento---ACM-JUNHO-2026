@@ -113,6 +113,7 @@ require_once 'head.php';
         .home-row:last-child { border-bottom: 0; }
         .home-row .who { font-weight: 600; overflow-wrap: anywhere; }
         .home-row .who a { color: inherit; text-decoration: none; }
+        .home-receb .home-row .who { font-size: .8rem; }
         .home-row .who a:hover { color: var(--app-info); text-decoration: underline; }
         .home-row .ctx { font-size: .8rem; color: var(--app-neutral); }
         .home-row .ctx a { color: inherit; }
@@ -265,7 +266,7 @@ require_once 'head.php';
                 </nav>
 
                 <?php if ($recebimentos !== null): ?>
-                <section class="home-grp">
+                <section class="home-grp home-receb">
                     <div class="home-grp-h">
                         <span class="t"><i class="bi bi-check-circle me-1"></i> Últimos recebimentos</span>
                         <span class="hint">o mais recente primeiro</span>
@@ -273,7 +274,10 @@ require_once 'head.php';
                     <?php if (!$recebimentos): ?>
                         <div class="home-vazio">Nenhum pagamento recebido ainda.</div>
                     <?php endif; ?>
-                    <?php foreach ($recebimentos as $r): ?>
+                    <?php foreach ($recebimentos as $r):
+                        $dia = home_dia_relativo($r['data_recebimento'], $hoje);
+                        // "Hoje"/"Ontem" sozinhos não dizem a data; os outros dias já vêm como "sex 18/12"
+                        $diaTxt = in_array($dia, ['Hoje', 'Ontem'], true) ? $dia . ' · ' . date('d/m', strtotime($r['data_recebimento'])) : $dia; ?>
                         <div class="home-row">
                             <div>
                                 <div class="who"><?php echo homeCliente((int) ($r['sacado_id'] ?? 0), $r['devedor_nome'] ?? null); ?></div>
@@ -284,7 +288,7 @@ require_once 'head.php';
                                 </div>
                             </div>
                             <div class="act">
-                                <span class="status-pill <?php echo substr($r['data_recebimento'], 0, 10) === $hoje ? 's-recebido' : 's-neutro'; ?>"><?php echo home_dia_relativo($r['data_recebimento'], $hoje); ?></span>
+                                <span class="status-pill <?php echo substr($r['data_recebimento'], 0, 10) === $hoje ? 's-recebido' : 's-neutro'; ?>" title="Recebido em <?php echo date('d/m/Y', strtotime($r['data_recebimento'])); ?>"><?php echo $diaTxt; ?></span>
                             </div>
                             <div class="val gain"><?php echo homeMoeda((float) $r['valor_pago']); ?></div>
                         </div>
